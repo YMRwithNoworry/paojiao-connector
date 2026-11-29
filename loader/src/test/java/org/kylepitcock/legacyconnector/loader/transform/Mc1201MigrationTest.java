@@ -765,4 +765,31 @@ class Mc1201MigrationTest implements Opcodes {
         assertTrue(w.toByteArray().length > 0);
         new ClassReader(w.toByteArray()).accept(new ClassNode(), 0);
     }
+    @Test
+    void smithingTemplateSuperConstructorGetsEmptyFeatureFlags() {
+        String smithingTemplate = "net/minecraft/world/item/SmithingTemplateItem";
+        String component = "Lnet/minecraft/network/chat/Component;";
+        String oldDescriptor = "(" + component + component + component + component + component
+                + "Ljava/util/List;Ljava/util/List;)V";
+        String newDescriptor = oldDescriptor.substring(0, oldDescriptor.length() - 2)
+                + "[Lnet/minecraft/world/flag/FeatureFlag;)V";
+        ClassNode custom = cls("test/CustomSmithingTemplate", smithingTemplate);
+        MethodNode constructor = method(custom, ACC_PUBLIC, "<init>", oldDescriptor);
+        constructor.instructions.add(new VarInsnNode(ALOAD, 0));
+        for (int argument = 1; argument <= 7; argument++) {
+            constructor.instructions.add(new VarInsnNode(ALOAD, argument));
+        }
+        constructor.instructions.add(new MethodInsnNode(INVOKESPECIAL, smithingTemplate, "<init>", oldDescriptor, false));
+        constructor.instructions.add(new InsnNode(RETURN));
+
+        Mc1201Migration.Counts counts = apply(custom);
+
+        assertEquals(1, counts.constructors);
+        MethodInsnNode migrated = find(constructor, smithingTemplate, "<init>");
+        assertNotNull(migrated);
+        assertEquals(newDescriptor, migrated.desc);
+        MethodInsnNode flags = find(constructor, MIGRATE + "RoundCompat", "noFlags");
+        assertNotNull(flags);
+        assertEquals("()[Lnet/minecraft/world/flag/FeatureFlag;", flags.desc);
+    }
 }

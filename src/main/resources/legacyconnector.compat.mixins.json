@@ -6,6 +6,7 @@
   "mixins": [
     "ArchitecturyEventImplMixin",
     "HbmTagStackDisplayMixin",
+    "LegacyMonsterRoomHooksMixin",
     "KubeJSBlockBuilderLegacyAliasesMixin",
     "KubeJSBlockEntityLegacyInventoryMixin",
     "KubeJSItemBuilderLegacyGlowMixin",

@@ -508,6 +508,10 @@ public final class RoundCompat {
     }
 
     /** The (empty) feature flag varargs 1.21.1 added to {@code SmithingTemplateItem.createArmorTrimTemplate}. */
+    public static net.minecraft.world.flag.FeatureFlag[] noFlags() {
+        return new net.minecraft.world.flag.FeatureFlag[0];
+    }
+
     public static net.minecraft.world.flag.FeatureFlag[] noFlags(ResourceLocation ignored) {
         return new net.minecraft.world.flag.FeatureFlag[0];
     }

@@ -29,6 +29,41 @@ class DataConverter1201Test {
     }
 
     @Test
+    void modelResourcesQualifyOwnTexturesAndNormalizeFlatAxisRotations() {
+        Map<String, byte[]> resources = new LinkedHashMap<>();
+        resources.put("assets/example/textures/item/own.png", new byte[] {1});
+        resources.put("assets/example/textures/block/fallback.png", new byte[] {1});
+        resources.put("assets/example/textures/block/shared.png", new byte[] {1});
+        resources.put("assets/example/textures/entity/shared.png", new byte[] {1});
+        resources.put("assets/minecraft/models/item/stone.json", "{\"textures\":{\"layer0\":\"item/stone\"}}".getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/example/models/custom/legacy.json", "{\"parent\":\"legacy\",\"elements\":[]}".getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/example/models/item/item.json", """
+                {"textures":{"particle":"item/own","layer1":"item/fallback","layer2":"item/shared"},
+                 "elements":[{"from":[0,0,8],"to":[16,16,8],
+                 "rotation":{"x":0,"y":-135,"z":0,"origin":[8,0,8]},"faces":{"north":{"texture":"#particle"}}}]}
+                """.getBytes(StandardCharsets.UTF_8));
+
+        DataConverter1201.Stats stats = new DataConverter1201.Stats();
+        Map<String, byte[]> converted = DataConverter1201.convertAll(resources, stats);
+        JsonObject model = JsonParser.parseString(new String(converted.get("assets/example/models/item/item.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject texture = model.getAsJsonObject("textures");
+        assertEquals("example:item/own", texture.get("particle").getAsString());
+        assertEquals("example:block/fallback", texture.get("layer1").getAsString());
+        assertEquals("item/shared", texture.get("layer2").getAsString());
+        JsonObject rotation = model.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rotation");
+        assertEquals("y", rotation.get("axis").getAsString());
+        assertEquals(45.0F, rotation.get("angle").getAsFloat());
+        assertTrue(!rotation.has("x") && !rotation.has("y") && !rotation.has("z"));
+        JsonObject vanillaModel = JsonParser.parseString(new String(converted.get("assets/minecraft/models/item/stone.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("item/stone", vanillaModel.getAsJsonObject("textures").get("layer0").getAsString());
+        JsonObject customModel = JsonParser.parseString(new String(converted.get("assets/example/models/custom/legacy.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertTrue(!customModel.has("parent") && customModel.has("elements"));
+        assertTrue(stats.counts.getOrDefault("model_self_parent", 0) > 0);
+        assertTrue(stats.counts.getOrDefault("model_texture_namespace", 0) > 0);
+        assertTrue(stats.counts.getOrDefault("model_rotation", 0) > 0);
+    }
+
+    @Test
     void pathsBecomeSingular() {
         assertEquals("data/m/recipe/a.json", DataConverter1201.mapPath("data/m/recipes/a.json"));
         assertEquals("data/m/loot_table/blocks/a.json", DataConverter1201.mapPath("data/m/loot_tables/blocks/a.json"));

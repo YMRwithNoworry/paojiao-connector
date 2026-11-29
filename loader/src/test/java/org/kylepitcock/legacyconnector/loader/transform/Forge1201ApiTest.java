@@ -335,4 +335,43 @@ class Forge1201ApiTest {
         assertEquals(descriptor, rewritten.desc);
     }
 
+    @Test
+    void mapsCropGrowEventFamilyToTheNeoForgeBlockPackage() {
+        Forge1201Transformer transformer = new Forge1201Transformer(ShimIndex.empty());
+
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Pre",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Pre"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Pre$Result",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Pre$Result"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Post",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Post"));
+    }
+
+    @Test
+    void mapsRemovedForgeCommonTypesToVersionedFacades(@TempDir Path temp) throws Exception {
+        Map<String, Integer> facades = Map.of(
+                "legacyconnector/v1_20_1/net/minecraftforge/common/DungeonHooks", Opcodes.ACC_PUBLIC,
+                "legacyconnector/v1_20_1/net/minecraftforge/common/IExtensibleEnum",
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT);
+        Path classes = temp.resolve("classes");
+        for (var facade : facades.entrySet()) {
+            var writer = new ClassWriter(0);
+            writer.visit(Opcodes.V21, facade.getValue(), facade.getKey(), null, "java/lang/Object", null);
+            writer.visitEnd();
+            Path output = classes.resolve(facade.getKey() + ".class");
+            Files.createDirectories(output.getParent());
+            Files.write(output, writer.toByteArray());
+        }
+        Path index = temp.resolve("shim-index.txt");
+        ShimIndexGenerator.main(new String[]{index.toString(), classes.toString()});
+        try (InputStream input = Files.newInputStream(index)) {
+            Forge1201Transformer transformer = new Forge1201Transformer(ShimIndex.read(input));
+            assertEquals("legacyconnector/v1_20_1/net/minecraftforge/common/DungeonHooks",
+                    transformer.mapClass("net/minecraftforge/common/DungeonHooks"));
+            assertEquals("legacyconnector/v1_20_1/net/minecraftforge/common/IExtensibleEnum",
+                    transformer.mapClass("net/minecraftforge/common/IExtensibleEnum"));
+        }
+    }
 }
