@@ -79,7 +79,10 @@ public final class WorldBridge1122 {
      * one exists for an entity class, it is not spawned.
      */
     public static net.minecraft.world.entity.Entity hostEntity(World world, legacyconnector.v1_12_2.net.minecraft.entity.Entity entity) {
-        return entity.mcc$modern();
+        // SRPWorldParasiteSpawner and other legacy code can construct entities directly through a
+        // Biome.SpawnListEntry. Those objects do not necessarily have a modern host yet, so use
+        // the entity bridge's adoption path instead of only reading the existing binding.
+        return EntityBridge1122.host(world, entity);
     }
 
     /** The modern structure tag of a 1.12 structure name ({@code World.findNearestStructure}), or null. */
