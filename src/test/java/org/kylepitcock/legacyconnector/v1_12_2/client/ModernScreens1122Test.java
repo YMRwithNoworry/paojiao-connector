@@ -23,11 +23,21 @@ class ModernScreens1122Test {
         GuiButton anchor = ScreenEvents1122.worldOptionsAnchor(new GuiCreateWorld(null), 480, 270, "More World Options...");
 
         assertEquals(Integer.MIN_VALUE, anchor.id);
-        assertEquals(24, anchor.x);
+        assertEquals(165, anchor.x);
         assertEquals(184, anchor.y);
         assertEquals(150, anchor.width);
         assertEquals("More World Options...", anchor.displayString);
         assertTrue(ScreenEvents1122.isWorldOptionsAnchor(anchor));
         assertNull(ScreenEvents1122.worldOptionsAnchor(new GuiScreen(), 640, 360, "More World Options..."));
+    }
+
+    @Test
+    void createWorldOptionsAnchorStaysCenteredAndOnScreenAtSmallSizes() {
+        GuiButton anchor = ScreenEvents1122.worldOptionsAnchor(new GuiCreateWorld(null), 100, 30, "More World Options...");
+
+        assertEquals(0, anchor.x);
+        assertEquals(0, anchor.y);
+        assertEquals(100, anchor.width);
+        assertEquals(20, anchor.height);
     }
 }

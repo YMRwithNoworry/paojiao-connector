@@ -149,8 +149,8 @@ public final class ScreenEvents1122 {
     static GuiButton worldOptionsAnchor(GuiScreen view, int screenWidth, int screenHeight, String label) {
         if (!(view instanceof GuiCreateWorld)) return null;
         int width = Math.max(1, Math.min(150, screenWidth));
-        int x = Math.max(0, Math.min(24, screenWidth - width));
-        int y = Math.max(24, Math.min(screenHeight - 20, screenHeight - 86));
+        int x = Math.max(0, (screenWidth - width) / 2);
+        int y = Math.max(0, Math.min(screenHeight - 20, screenHeight - 86));
         return new WorldOptionsAnchor(x, y, width, 20, label);
     }
 
