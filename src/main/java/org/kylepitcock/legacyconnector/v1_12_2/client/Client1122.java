@@ -103,9 +103,11 @@ public final class Client1122 {
         // model predicates of mod items (Item.addPropertyOverride)
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent e) -> e.enqueueWork(() -> {
             if (present()) ItemProperties1122.register();
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.setDeadBloodRenderLayer();
         }));
         // status icons of mod potions (the modern effect sprites do not exist for them)
         modBus.addListener((net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent e) -> {
+            org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.registerDeadBloodClient(e);
             if (present()) {
                 EffectIcons1122.register(e);
                 onRegisterItemExtensions(e);

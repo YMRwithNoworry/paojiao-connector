@@ -28,6 +28,7 @@ import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.IincInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.LocalVariableAnnotationNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -49,6 +50,26 @@ public final class SrpcotesiaApiCompat {
     private static final String COTESIA_SALTINE_TEXTURE = "assets/srpcotesia/textures/blocks/saltine.png";
     private static final String COTESIA_SALTINE_INACTIVE_TEXTURE = "assets/srpcotesia/textures/blocks/saltine_inactive.png";
     private static final String COTESIA_INF_CRAFTING_TABLE_MODEL = "assets/srpcotesia/models/block/inf_crafting_table.json";
+    private static final String COTESIA_GREP_ANIMATION = "assets/srpcotesia/animations/grep.animation.json";
+    private static final Map<String, String> COTESIA_ANIMATION_PATHS = Map.of(
+            "animations/factory.anim.json", "animations/factory.animation.json",
+            "animations/hi_enchanting_table.anim.json", "animations/hi_enchanting_table.animation.json",
+            "animations/osmosis.anim.json", "animations/osmosis.animation.json",
+            "assets/srpcotesia/animations/factory.anim.json", "assets/srpcotesia/animations/factory.animation.json",
+            "assets/srpcotesia/animations/hi_enchanting_table.anim.json", "assets/srpcotesia/animations/hi_enchanting_table.animation.json",
+            "assets/srpcotesia/animations/osmosis.anim.json", "assets/srpcotesia/animations/osmosis.animation.json",
+            "srpcotesia:animations/factory.anim.json", "srpcotesia:animations/factory.animation.json",
+            "srpcotesia:animations/hi_enchanting_table.anim.json", "srpcotesia:animations/hi_enchanting_table.animation.json",
+            "srpcotesia:animations/osmosis.anim.json", "srpcotesia:animations/osmosis.animation.json");
+    private static final String LEGACY_SPEED_QUERY = "speed";
+    private static final String MODERN_SPEED_QUERY = "query.ground_speed";
+    private static final String LEGACY_YAW_QUERY = "yaw";
+    private static final String MODERN_YAW_QUERY = "query.body_y_rotation";
+    private static final String LEGACY_PITCH_QUERY = "pitch";
+    private static final String MODERN_PITCH_QUERY = "query.head_x_rotation";
+    private static final String LEGACY_EYE_Y_QUERY = "eye_y";
+    private static final String LEGACY_EYE_Z_QUERY = "eye_z";
+    private static final String MODERN_ZERO_QUERY = "0";
     private static final String SRP_TREE_DOWN_TEXTURE = "assets/srparasites/textures/blocks/parasitetrunk_tree_down.png";
     private static final String SRP_TREE_END_TEXTURE = "srparasites:blocks/parasitetrunk_tree";
     private static final String SRP_BLOCKS = "com/dhanantry/scapeandrunparasites/init/SRPBlocks";
@@ -216,7 +237,7 @@ public final class SrpcotesiaApiCompat {
         if (jar.version != LegacyVersion.V1_12_2 || jar.mods.stream().map(mod -> mod.legacyId)
                 .noneMatch(id -> id != null && id.equalsIgnoreCase(MOD_ID))) return 0;
 
-        int changes = adaptCotesiaAssetReferences(resources, peers.containsKey(BIOME_BASE));
+        int changes = adaptCotesiaAssetReferences(classes, resources, peers.containsKey(BIOME_BASE));
         ClassInfo biomeBase = peers.get(BIOME_BASE);
         if (biomeBase != null) {
             if (!peers.containsKey(OLD_BIOME)) {
@@ -248,12 +269,35 @@ public final class SrpcotesiaApiCompat {
         return changes;
     }
 
-    private static int adaptCotesiaAssetReferences(Map<String, byte[]> resources, boolean currentSrpApi) {
-        int changes = 0;
+    private static int adaptCotesiaAssetReferences(Map<String, byte[]> classes, Map<String, byte[]> resources,
+            boolean currentSrpApi) {
+        int changes = adaptCotesiaAnimationPaths(classes);
+        for (Map.Entry<String, String> entry : COTESIA_ANIMATION_PATHS.entrySet()) {
+            if (!entry.getKey().startsWith("assets/")) continue;
+            byte[] animation = resources.get(entry.getKey());
+            if (animation == null) continue;
+            if (resources.putIfAbsent(entry.getValue(), animation) == null) changes++;
+        }
         byte[] inactiveSaltine = resources.get(COTESIA_SALTINE_INACTIVE_TEXTURE);
         if (inactiveSaltine != null && !resources.containsKey(COTESIA_SALTINE_TEXTURE)) {
             resources.put(COTESIA_SALTINE_TEXTURE, inactiveSaltine);
             changes++;
+        }
+
+        byte[] grepAnimation = resources.get(COTESIA_GREP_ANIMATION);
+        if (grepAnimation != null) {
+            String source = new String(grepAnimation, StandardCharsets.UTF_8);
+            String adapted = source
+                    .replaceAll("(?<![A-Za-z0-9_])" + LEGACY_SPEED_QUERY + "(?![A-Za-z0-9_])", MODERN_SPEED_QUERY)
+                    .replaceAll("(?<![A-Za-z0-9_])" + LEGACY_YAW_QUERY + "(?![A-Za-z0-9_])", MODERN_YAW_QUERY)
+                    .replaceAll("(?<![A-Za-z0-9_])" + LEGACY_PITCH_QUERY + "(?![A-Za-z0-9_])", MODERN_PITCH_QUERY)
+                    // ModelGrep explicitly sets both legacy eye offsets to zero every frame.
+                    .replaceAll("(?<![A-Za-z0-9_])" + LEGACY_EYE_Y_QUERY + "(?![A-Za-z0-9_])", MODERN_ZERO_QUERY)
+                    .replaceAll("(?<![A-Za-z0-9_])" + LEGACY_EYE_Z_QUERY + "(?![A-Za-z0-9_])", MODERN_ZERO_QUERY);
+            if (!adapted.equals(source)) {
+                resources.put(COTESIA_GREP_ANIMATION, adapted.getBytes(StandardCharsets.UTF_8));
+                changes++;
+            }
         }
 
         byte[] modelBytes = resources.get(COTESIA_INF_CRAFTING_TABLE_MODEL);
@@ -271,6 +315,29 @@ public final class SrpcotesiaApiCompat {
         } catch (RuntimeException ignored) {
             return changes;
         }
+    }
+
+    /** GeckoLib 4 only discovers Cotesia animation assets with the modern suffix. */
+    private static int adaptCotesiaAnimationPaths(Map<String, byte[]> classes) {
+        int changes = 0;
+        for (Map.Entry<String, byte[]> entry : List.copyOf(classes.entrySet())) {
+            ClassNode node = readClass(entry.getValue());
+            if (node == null) continue;
+            int classChanges = 0;
+            for (MethodNode method : node.methods) {
+                for (AbstractInsnNode instruction : method.instructions) {
+                    if (!(instruction instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)) continue;
+                    String replacement = COTESIA_ANIMATION_PATHS.get(value);
+                    if (replacement == null) continue;
+                    ldc.cst = replacement;
+                    classChanges++;
+                }
+            }
+            if (classChanges == 0) continue;
+            classes.put(entry.getKey(), writeClass(node));
+            changes += classChanges;
+        }
+        return changes;
     }
 
     private static int adaptRemainingEntityMixins(Map<String, byte[]> classes, Map<String, ClassInfo> peers,

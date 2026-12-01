@@ -1,9 +1,11 @@
 package org.kylepitcock.legacyconnector.v1_12_2.client;
 
 import legacyconnector.v1_12_2.net.minecraft.entity.EntityLivingBase;
+import legacyconnector.v1_12_2.net.minecraft.item.IItemPropertyGetter;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.item.ClampedItemPropertyFunction;
 import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.EntityBridge1122;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.ItemBridge1122;
@@ -34,25 +36,26 @@ final class ItemProperties1122 {
                 var modern = ItemBridge1122.modern(item, meta);
                 if (modern == null || !done.add(modern)) continue;
                 for (var entry : props.entrySet()) {
-                    var getter = entry.getValue();
-                    ClampedItemPropertyFunction function = new ClampedItemPropertyFunction() {
-                        @Override
-                        public float unclampedCall(net.minecraft.world.item.ItemStack stack, ClientLevel level, LivingEntity entity, int seed) {
-                            try {
-                                EntityLivingBase living = entity == null ? null : EntityBridge1122.wrap(entity) instanceof EntityLivingBase l ? l : null;
-                                return getter.apply(Stacks1122.fromModern(stack), level == null ? null : WorldBridge1122.wrap(level), living);
-                            } catch (RuntimeException | LinkageError e) {
-                                RenderErrors1122.report("an item model property of " + item.getClass().getName(), e);
-                                return 0.0F;
-                            }
-                        }
-                    };
-                    ItemProperties.register(modern, entry.getKey().mcc$modern(), function);
+                    registerProperty(item, modern, entry.getKey().mcc$modern(), entry.getValue());
                     count++;
                 }
             }
         }
         if (count > 0) org.slf4j.LoggerFactory.getLogger("LegacyConnector/Models1122").info("{} 1.12.2 item model properties registered", count);
+    }
+
+    static void registerProperty(legacyconnector.v1_12_2.net.minecraft.item.Item legacy,
+                                 net.minecraft.world.item.Item modern, ResourceLocation key, IItemPropertyGetter getter) {
+        // 1.12.2 override thresholds compare the raw value, including negatives and values above one.
+        ItemProperties.register(modern, key, (stack, level, entity, seed) -> {
+            try {
+                EntityLivingBase living = entity != null && EntityBridge1122.wrap(entity) instanceof EntityLivingBase l ? l : null;
+                return getter.apply(Stacks1122.fromModern(stack), level == null ? null : WorldBridge1122.wrap(level), living);
+            } catch (RuntimeException | LinkageError e) {
+                RenderErrors1122.report("an item model property of " + legacy.getClass().getName(), e);
+                return 0.0F;
+            }
+        });
     }
 
     /**

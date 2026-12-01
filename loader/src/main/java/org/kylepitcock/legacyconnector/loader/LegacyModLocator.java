@@ -40,6 +40,7 @@ import org.kylepitcock.legacyconnector.loader.synth.SynthDemand;
 import org.kylepitcock.legacyconnector.loader.synth.SynthJarBuilder;
 import org.kylepitcock.legacyconnector.loader.transform.LegacyJarTransformer;
 import org.kylepitcock.legacyconnector.loader.transform.Mc1201Hierarchy;
+import org.kylepitcock.legacyconnector.loader.transform.compat.TaczArcana1201;
 import org.objectweb.asm.ClassReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,22 +136,58 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
      */
     private static Path packagedMod(Path archive, Path nestedDir) {
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive.toFile())) {
+            ZipEntry embedded = TaczArcana1201.embeddedPayload(zip);
+            if (embedded != null) return extractPackagedMod(archive, nestedDir, zip, embedded);
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry e = entries.nextElement();
                 String n = e.getName();
                 if (e.isDirectory() || !n.matches("(?i)[^/]*mods?[ _-]?folder[^/]*/[^/]+[.](zip|jar)")) continue;
-                Files.createDirectories(nestedDir);
-                Path target = nestedDir.resolve(archive.getFileName().toString().replaceAll("[.](zip|jar)$", "") + "-" + n.substring(n.lastIndexOf('/') + 1));
-                try (var in = zip.getInputStream(e)) {
-                    Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-                return target;
+                return extractPackagedMod(archive, nestedDir, zip, e);
             }
         } catch (IOException | RuntimeException e) {
             LOG.debug("Legacy Connector: could not look for a packaged mod in {}", archive, e);
         }
         return null;
+    }
+
+    private static Path extractPackagedMod(Path archive, Path nestedDir, ZipFile zip, ZipEntry entry) throws IOException {
+        Files.createDirectories(nestedDir);
+        String name = entry.getName();
+        Path target = nestedDir.resolve(archive.getFileName().toString().replaceAll("[.](zip|jar)$", "") + "-" + name.substring(name.lastIndexOf('/') + 1));
+        try (var in = zip.getInputStream(entry)) {
+            Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        return target;
+    }
+
+    private static boolean nativeModArchive(Path archive) {
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
+            return zip.getEntry("META-INF/neoforge.mods.toml") != null
+                    || zip.getEntry("META-INF/mods.toml") != null
+                    || zip.getEntry("fabric.mod.json") != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void submitSplitPackages(
+            SplitPackageResolver.Outcome split,
+            List<Path> nativeModArchives,
+            ILaunchContext context,
+            IDiscoveryPipeline pipeline,
+            Set<Path> keep) {
+        for (Path archive : nativeModArchives) context.addLocated(archive);
+        if (split.sharedLibrary() != null) {
+            LOG.info("Legacy Connector: {} packages shared by multiple mod jars were merged into {}",
+                    split.sharedPackages().size(), split.sharedLibrary().getFileName());
+            if (keep != null) keep.add(split.sharedLibrary());
+            pipeline.addPath(split.sharedLibrary(), ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+        }
+        for (Path path : split.jars()) {
+            if (keep != null) keep.add(path);
+            pipeline.addPath(path, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+        }
     }
 
     /**
@@ -219,15 +256,13 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             Files.createDirectories(cacheDir);
             currentSide = side();
             Path runtimeJar = extractRuntime(cacheDir);
-            if (runtimeJar != null) {
-                pipeline.addPath(runtimeJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
-            }
 
             LOG.info("Legacy Connector {} (loader) starting", Provenance.translatorVersion());
             ShimIndex index = loadShimIndex(runtimeJar);
             LOG.info("Legacy Connector: shim index has {} legacy API classes", index.size());
 
             List<LegacyJar> legacy = new ArrayList<>();
+            List<Path> nativeModArchives = new ArrayList<>();
             java.util.Set<String> seenNames = new java.util.HashSet<>();
             // FML also loaded mods/<minecraft version>/ (where dependency downloaders such as CodeChickenCore's put
             // CodeChickenLib); a jar present in both places is taken from mods/. These folders are also where jars that ship
@@ -245,6 +280,7 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
                             Path packaged = packagedMod(p, gameDir.resolve(".legacyconnector").resolve("nested"));
                             if (packaged == null) packaged = unwrapRootFolder(p, gameDir.resolve(".legacyconnector").resolve("nested"));
                             LegacyJar jar = LegacyJarInspector.inspect(packaged != null ? packaged : p);
+                            if (jar == null && packaged == null && nativeModArchive(p)) nativeModArchives.add(p);
                             if (jar == null && LegacyJarInspector.takeDerivative(p)) {
                                 // a translated jar taken out of a cache: only Legacy Connector itself loads those, from its own cache
                                 context.addLocated(p);
@@ -260,6 +296,7 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
                                 }
                                 continue;
                             }
+                            if (jar != null && packaged != null) context.addLocated(p);
                             if (jar != null && jar.version != null && dir.equals(modsDir) && autoSortMods(modsDir)) {
                                 Path moved = moveIntoVersionFolder(p, modsDir, jar.version);
                                 if (moved != null) {
@@ -287,8 +324,38 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
                     }
                 }
             }
-            if (legacy.isEmpty()) return;
+            SplitPackageResolver.PackageConflicts moduleConflicts = new SplitPackageResolver.PackageConflicts(List.of(), Set.of());
+            if (runtimeJar != null && !nativeModArchives.isEmpty()) {
+                try {
+                    moduleConflicts = SplitPackageResolver.findConflicts(runtimeJar, nativeModArchives);
+                } catch (IOException e) {
+                    LOG.debug("Legacy Connector: could not inspect native mod packages for module conflicts", e);
+                }
+            }
+            if (legacy.isEmpty()) {
+                if (runtimeJar == null) return;
+                if (moduleConflicts.jars().isEmpty()) {
+                    pipeline.addPath(runtimeJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                    return;
+                }
+                List<Path> moduleJars = new ArrayList<>();
+                moduleJars.add(runtimeJar);
+                moduleJars.addAll(moduleConflicts.jars());
+                try {
+                    SplitPackageResolver.Outcome split = SplitPackageResolver.resolve(moduleJars, cacheDir, Set.of(), Set.copyOf(moduleJars));
+                    submitSplitPackages(split, moduleConflicts.jars(), context, pipeline, null);
+                } catch (IOException e) {
+                    LOG.error("Legacy Connector could not resolve packages shared with native mods", e);
+                    pipeline.addPath(runtimeJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                }
+                return;
+            }
             List<SideBySide.Unit> crossVersionUnits = dropDuplicateMods(legacy, SideBySide.enabled(LibraryBridges.readConfig(modsDir)));
+            MISSING_DEPENDENCY_SKIPS.clear();
+            for (LegacyJar jar : legacy) {
+                String missing = missingHardDependency(jar, legacy);
+                if (missing != null) MISSING_DEPENDENCY_SKIPS.put(jar, missing);
+            }
 
             List<LibraryBridges.Bridge> bridges = LibraryBridges.active(modsDir);
             SideBySide.setCurrent(SideBySide.NONE);
@@ -507,17 +574,28 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
                 pipeline.addPath(synthJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
             }
 
-            SplitPackageResolver.Outcome split = SplitPackageResolver.resolve(translated, cacheDir, ownerKeeping);
-            if (split.sharedLibrary() != null) {
-                LOG.info("Legacy Connector: {} packages shipped by several legacy jars were merged into {}",
-                        split.sharedPackages().size(), split.sharedLibrary().getFileName());
-                keep.add(split.sharedLibrary());
-                pipeline.addPath(split.sharedLibrary(), ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+            SplitPackageResolver.Outcome split;
+            boolean splitSubmitted = false;
+            if (moduleConflicts.jars().isEmpty() || runtimeJar == null) {
+                if (runtimeJar != null) pipeline.addPath(runtimeJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                split = SplitPackageResolver.resolve(translated, cacheDir, ownerKeeping);
+            } else {
+                List<Path> moduleJars = new ArrayList<>();
+                moduleJars.add(runtimeJar);
+                moduleJars.addAll(moduleConflicts.jars());
+                moduleJars.addAll(translated);
+                Set<Path> contentHashed = new HashSet<>(moduleJars.subList(0, 1 + moduleConflicts.jars().size()));
+                try {
+                    split = SplitPackageResolver.resolve(moduleJars, cacheDir, ownerKeeping, contentHashed);
+                    submitSplitPackages(split, moduleConflicts.jars(), context, pipeline, keep);
+                    splitSubmitted = true;
+                } catch (IOException e) {
+                    LOG.error("Legacy Connector could not resolve packages shared with native mods", e);
+                    pipeline.addPath(runtimeJar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                    split = SplitPackageResolver.resolve(translated, cacheDir, ownerKeeping);
+                }
             }
-            for (Path p : split.jars()) {
-                keep.add(p);
-                pipeline.addPath(p, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
-            }
+            if (!splitSubmitted) submitSplitPackages(split, List.of(), context, pipeline, keep);
             writeReport(gameDir, outcomes, split);
             warnRiskyMods(pipeline, gameDir, modsDir, risky);
             pruneCache(cacheDir, keep);
@@ -966,6 +1044,13 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
 
     /** Jars left out because another jar holds the same mod id in a newer version (a player keeps two downloads of one mod in mods/). */
     private static final Map<LegacyJar, String> DUPLICATE_SKIPS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Jars whose legacy entrypoint cannot run without an API library that is not bundled by the original archive. */
+    private static final Map<LegacyJar, String> MISSING_DEPENDENCY_SKIPS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Known legacy addons whose entrypoint eagerly links an external API before its optional checks can run. */
+    private static final Map<String, String> KNOWN_HARD_DEPENDENCIES = Map.of(
+            "srpcotesia", "geckolib3",
+            "swparasites", "spartanweaponry");
 
     /**
      * FML refuses two files with one mod id; here the second copy used to make neither load (the mod never registered, with no message). Keeps the
@@ -1044,6 +1129,8 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
         if (lib != null) return lib;
         String dup = DUPLICATE_SKIPS.get(jar);
         if (dup != null) return dup;
+        String dependency = MISSING_DEPENDENCY_SKIPS.get(jar);
+        if (dependency != null) return dependency;
         // A client-only mod (@Mod class under @SideOnly(CLIENT), or clientSideOnly = true) has nothing to do on a dedicated server: FML dropped it there.
         if (jar.hasMods() && "SERVER".equals(currentSide) && jar.mods.stream().allMatch(m -> m.clientSideOnly)) {
             return "client-only mod (@SideOnly(CLIENT) mod class); not loaded on a dedicated server";
@@ -1052,6 +1139,31 @@ public final class LegacyModLocator implements IModFileCandidateLocator {
             return "LaunchWrapper tweaker (" + jar.tweakClass + ") with no @Mod; tweakers cannot run on modlauncher";
         }
         return null;
+    }
+
+    /**
+     * Some old addons use an external API from their entrypoint's static initialization, so the normal lazy missing-class
+     * stubs cannot keep the addon alive. Skip only the affected addon when its known hard dependency is absent. The dependency
+     * jar still loads normally when present, preserving the full integration path.
+     */
+    static String missingHardDependency(LegacyJar jar, List<LegacyJar> all) {
+        for (LegacyModDecl mod : jar.mods) {
+            String dependency = KNOWN_HARD_DEPENDENCIES.get(mod.legacyId.toLowerCase(Locale.ROOT));
+            if (dependency == null || hasLegacyMod(all, dependency)) continue;
+            return "missing required legacy dependency " + dependency
+                    + "; install its matching 1.12.2 jar to enable " + mod.legacyId;
+        }
+        return null;
+    }
+
+    private static boolean hasLegacyMod(List<LegacyJar> jars, String id) {
+        for (LegacyJar jar : jars) {
+            if (DUPLICATE_SKIPS.containsKey(jar)) continue;
+            for (LegacyModDecl mod : jar.mods) {
+                if (id.equalsIgnoreCase(mod.legacyId) || id.equalsIgnoreCase(mod.modernId())) return true;
+            }
+        }
+        return false;
     }
 
     /** Content hash + transformer version + shim index + the other legacy jars of its version: any change re-translates. */

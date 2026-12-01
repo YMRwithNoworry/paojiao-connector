@@ -12,6 +12,8 @@ import com.google.gson.stream.JsonReader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -294,8 +296,143 @@ public final class DataConverter1201 {
                 out.put(name, e.getValue());
             }
         }
+        normalizeModelResources(out, stats);
         emptyTagsForUnknownReferences(out, stats);
         return out;
+    }
+
+    /** Fixes model details whose owning namespace and source shape are clear from the jar resources. */
+    private static void normalizeModelResources(Map<String, byte[]> entries, Stats stats) {
+        Set<String> textures = new HashSet<>();
+        Map<String, List<String>> texturesByName = new HashMap<>();
+        for (String path : entries.keySet()) {
+            if (!path.startsWith("assets/") || !path.contains("/textures/") || !path.endsWith(".png")) continue;
+            int namespaceEnd = path.indexOf('/', "assets/".length());
+            String namespace = path.substring("assets/".length(), namespaceEnd);
+            String texture = path.substring(namespaceEnd + "/textures/".length(), path.length() - ".png".length());
+            String id = namespace + ":" + texture;
+            textures.add(id);
+            String name = texture.substring(texture.lastIndexOf('/') + 1);
+            texturesByName.computeIfAbsent(namespace + ":" + name, ignored -> new ArrayList<>()).add(id);
+        }
+
+        for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+            String path = entry.getKey();
+            if (!path.startsWith("assets/") || !path.contains("/models/") || !path.endsWith(".json")) continue;
+            int namespaceEnd = path.indexOf('/', "assets/".length());
+            String namespace = path.substring("assets/".length(), namespaceEnd);
+            JsonElement parsed;
+            try {
+                parsed = JsonParser.parseString(new String(entry.getValue(), StandardCharsets.UTF_8));
+            } catch (RuntimeException ignored) {
+                continue;
+            }
+            if (!parsed.isJsonObject()) continue;
+            JsonObject model = parsed.getAsJsonObject();
+            int textureChanges = qualifyLocalTextures(model, namespace, textures, texturesByName);
+            int rotationChanges = normalizeBlockRotations(model);
+            boolean parentChanged = removeCustomSelfParent(path, model);
+            if (textureChanges > 0 || rotationChanges > 0 || parentChanged) {
+                entry.setValue(bytes(model));
+                if (textureChanges > 0) stats.add("model_texture_namespace");
+                if (rotationChanges > 0) stats.add("model_rotation");
+                if (parentChanged) stats.add("model_self_parent");
+            }
+        }
+    }
+
+    private static boolean removeCustomSelfParent(String path, JsonObject model) {
+        String marker = "/models/custom/";
+        if (!path.contains(marker) || !model.has("parent") || !model.get("parent").isJsonPrimitive()
+                || !model.get("parent").getAsJsonPrimitive().isString() || !model.has("elements")
+                || !model.get("elements").isJsonArray()) return false;
+        String parent = model.get("parent").getAsString();
+        String fileName = path.substring(path.lastIndexOf('/') + 1, path.length() - ".json".length());
+        if (parent.indexOf(':') >= 0 || parent.indexOf('/') >= 0 || !parent.equals(fileName)) return false;
+        model.remove("parent");
+        return true;
+    }
+
+    private static int qualifyLocalTextures(JsonObject model, String namespace, Set<String> textures,
+            Map<String, List<String>> texturesByName) {
+        if (!model.has("textures") || !model.get("textures").isJsonObject()) return 0;
+        int changes = 0;
+        JsonObject modelTextures = model.getAsJsonObject("textures");
+        for (Map.Entry<String, JsonElement> texture : modelTextures.entrySet()) {
+            if (!texture.getValue().isJsonPrimitive() || !texture.getValue().getAsJsonPrimitive().isString()) continue;
+            String value = texture.getValue().getAsString();
+            if (value.startsWith("#")) continue;
+            int separator = value.indexOf(':');
+            String textureNamespace = separator < 0 ? namespace : value.substring(0, separator);
+            String texturePath = separator < 0 ? value : value.substring(separator + 1);
+            if (!textureNamespace.equals(namespace)) continue;
+            String requested = namespace + ":" + texturePath;
+            if (textures.contains(requested)) {
+                if (separator < 0) {
+                    texture.setValue(new JsonPrimitive(requested));
+                    changes++;
+                }
+                continue;
+            }
+            String name = texturePath.substring(texturePath.lastIndexOf('/') + 1);
+            List<String> matches = texturesByName.get(namespace + ":" + name);
+            if (matches != null && matches.size() == 1) {
+                texture.setValue(new JsonPrimitive(matches.get(0)));
+                changes++;
+            }
+        }
+        return changes;
+    }
+
+    private static int normalizeBlockRotations(JsonElement element) {
+        if (element.isJsonArray()) {
+            int changes = 0;
+            for (JsonElement child : element.getAsJsonArray()) changes += normalizeBlockRotations(child);
+            return changes;
+        }
+        if (!element.isJsonObject()) return 0;
+
+        JsonObject object = element.getAsJsonObject();
+        int changes = 0;
+        for (Map.Entry<String, JsonElement> property : object.entrySet()) {
+            changes += normalizeBlockRotations(property.getValue());
+            if (!property.getKey().equals("rotation") || !property.getValue().isJsonObject()) continue;
+            JsonObject rotation = property.getValue().getAsJsonObject();
+            if (!rotation.has("x") || !rotation.has("y") || !rotation.has("z")) continue;
+            if (!rotation.get("x").isJsonPrimitive() || !rotation.get("x").getAsJsonPrimitive().isNumber()
+                    || !rotation.get("y").isJsonPrimitive() || !rotation.get("y").getAsJsonPrimitive().isNumber()
+                    || !rotation.get("z").isJsonPrimitive() || !rotation.get("z").getAsJsonPrimitive().isNumber()) continue;
+            float x = rotation.get("x").getAsFloat();
+            float y = rotation.get("y").getAsFloat();
+            float z = rotation.get("z").getAsFloat();
+            int axes = (x == 0.0F ? 0 : 1) + (y == 0.0F ? 0 : 1) + (z == 0.0F ? 0 : 1);
+            if (axes != 1) continue;
+            String axis = x != 0.0F ? "x" : y != 0.0F ? "y" : "z";
+            float angle = x != 0.0F ? x : y != 0.0F ? y : z;
+            if (Math.abs(angle) == 135.0F && isFlatElement(object)) angle = angle > 0 ? -45.0F : 45.0F;
+            if (angle != 0.0F && Math.abs(angle) != 22.5F && Math.abs(angle) != 45.0F) continue;
+            rotation.remove("x");
+            rotation.remove("y");
+            rotation.remove("z");
+            rotation.addProperty("axis", axis);
+            rotation.addProperty("angle", angle);
+            changes++;
+        }
+        return changes;
+    }
+
+    private static boolean isFlatElement(JsonObject element) {
+        if (!element.has("from") || !element.has("to") || !element.get("from").isJsonArray()
+                || !element.get("to").isJsonArray()) return false;
+        JsonArray from = element.getAsJsonArray("from");
+        JsonArray to = element.getAsJsonArray("to");
+        if (from.size() != 3 || to.size() != 3) return false;
+        for (int i = 0; i < 3; i++) {
+            if (!from.get(i).isJsonPrimitive() || !from.get(i).getAsJsonPrimitive().isNumber()
+                    || !to.get(i).isJsonPrimitive() || !to.get(i).getAsJsonPrimitive().isNumber()) return false;
+            if (Float.compare(from.get(i).getAsFloat(), to.get(i).getAsFloat()) == 0) return true;
+        }
+        return false;
     }
 
     private static volatile Set<String> neoForgeTags;

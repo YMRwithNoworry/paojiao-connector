@@ -454,6 +454,9 @@ public class Legacy1122Block extends net.minecraft.world.level.block.Block imple
      */
     @Override
     protected net.minecraft.world.level.material.FluidState getFluidState(BlockState state) {
+        if (org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.isDeadBlood(legacy)) {
+            return org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.deadBloodState(state.getValue(META));
+        }
         return underwater ? net.minecraft.world.level.material.Fluids.WATER.getSource(false) : super.getFluidState(state);
     }
 
@@ -612,6 +615,9 @@ public class Legacy1122Block extends net.minecraft.world.level.block.Block imple
     @Override
     protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, net.minecraft.world.level.BlockGetter getter, BlockPos pos,
             net.minecraft.world.phys.shapes.CollisionContext context) {
+        if (org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.isDeadBlood(legacy)) {
+            return net.minecraft.world.phys.shapes.Shapes.empty();
+        }
         if (tracedBoxes && getter instanceof Level level && !IN_LEGACY_SHAPE.get()[0] && level.getBlockState(pos).is(this)) {
             // the block is selected through its collision boxes (1.12 stairs: collisionRayTrace over each box), so they are its outline
             var b = collisionBoxes(state, level, pos, null);
@@ -860,6 +866,9 @@ public class Legacy1122Block extends net.minecraft.world.level.block.Block imple
      */
     @Override
     protected net.minecraft.world.level.block.RenderShape getRenderShape(BlockState state) {
+        if (org.kylepitcock.legacyconnector.v1_12_2.bridge.FluidBridge1122.isDeadBlood(legacy)) {
+            return net.minecraft.world.level.block.RenderShape.INVISIBLE;
+        }
         if (!renderType) return super.getRenderShape(state);
         try {
             var type = legacy.getRenderType(state(state));

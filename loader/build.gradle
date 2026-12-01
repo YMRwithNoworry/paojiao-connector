@@ -208,12 +208,13 @@ def generateBuildId = tasks.register('generateBuildId') {
     def classesDir = sourceSets.main.java.classesDirectory
     def hierarchy = fileTree('src/main/resources/legacyconnector/legacy')
     def mappings = fileTree(layout.buildDirectory.dir('generated/mappings'))
+    def forwardTables = fileTree('src/main/resources/legacyconnector/forward')
     dependsOn 'extractMappings'
-    inputs.files(classesDir, hierarchy, mappings)
+    inputs.files(classesDir, hierarchy, mappings, forwardTables)
     outputs.dir buildIdDir
     doLast {
         def md = java.security.MessageDigest.getInstance('SHA-256')
-        (classesDir.get().asFileTree.files + hierarchy.files + mappings.files).sort { it.absolutePath }.each { md.update(it.bytes) }
+        (classesDir.get().asFileTree.files + hierarchy.files + mappings.files + forwardTables.files).sort { it.absolutePath }.each { md.update(it.bytes) }
         def out = buildIdDir.get().file('legacyconnector/loader-build-id.txt').asFile
         out.parentFile.mkdirs()
         out.text = md.digest().encodeHex().toString()

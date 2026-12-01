@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.kylepitcock.legacyconnector.loader.LegacyJar;
 import org.kylepitcock.legacyconnector.loader.LegacyVersion;
 import org.kylepitcock.legacyconnector.loader.shim.ShimIndex;
+import org.kylepitcock.legacyconnector.loader.shim.ShimIndexGenerator;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.ConstantDynamic;
 import org.objectweb.asm.Handle;
@@ -82,6 +83,29 @@ class Forge1201ApiTest {
                 transformer.mapClass("thedarkcolour/kotlinforforge/KotlinModLoadingContext"));
         assertEquals("thedarkcolour/kotlinforforge/neoforge/KotlinModLoadingContext$Companion",
                 transformer.mapClass("thedarkcolour/kotlinforforge/KotlinModLoadingContext$Companion"));
+    }
+
+    @Test
+    void keepsIndexedPathAndChannelTypesAtTheirNativeLookupNames(@TempDir Path temp) throws Exception {
+        String channel = "net/minecraftforge/network/simple/SimpleChannel";
+        List<String> names = List.of(channel, channel + "$MessageBuilder",
+                "net/minecraftforge/fml/loading/FMLPaths", "net/minecraftforge/network/NetworkDirection",
+                "net/minecraftforge/network/simple/IndexedMessageCodec$MessageHandler");
+        Path classes = temp.resolve("classes");
+        for (String type : names) {
+            var writer = new ClassWriter(0);
+            writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, type, null, "java/lang/Object", null);
+            writer.visitEnd();
+            Path output = classes.resolve(type + ".class");
+            Files.createDirectories(output.getParent());
+            Files.write(output, writer.toByteArray());
+        }
+        Path index = temp.resolve("shim-index.txt");
+        ShimIndexGenerator.main(new String[]{index.toString(), classes.toString()});
+        try (InputStream input = Files.newInputStream(index)) {
+            var transformer = new Forge1201Transformer(ShimIndex.read(input));
+            for (String type : names) assertEquals(type, transformer.mapClass(type));
+        }
     }
 
     @Test
@@ -194,6 +218,19 @@ class Forge1201ApiTest {
     }
 
     @Test
+    void configValueReadsUseTheForgeDefaultBeforeConfigLoad() {
+        ClassNode node = with(new MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                "net/neoforged/neoforge/common/ModConfigSpec$BooleanValue", "get", "()Ljava/lang/Object;", false));
+
+        assertEquals(1, ForgeApiRewrites1201.apply(node));
+        MethodInsnNode rewritten = firstCall(node);
+        assertEquals(Opcodes.INVOKESTATIC, rewritten.getOpcode());
+        assertEquals(ForgeApiRewrites1201.HELPERS, rewritten.owner);
+        assertEquals("configValueGet", rewritten.name);
+        assertEquals("(Lnet/neoforged/neoforge/common/ModConfigSpec$ConfigValue;)Ljava/lang/Object;", rewritten.desc);
+    }
+
+    @Test
     void anItemThatDeclaresInitCapabilitiesGetsTheInitInterface() {
         ClassNode node = new ClassNode();
         node.name = "my/Item";
@@ -298,4 +335,43 @@ class Forge1201ApiTest {
         assertEquals(descriptor, rewritten.desc);
     }
 
+    @Test
+    void mapsCropGrowEventFamilyToTheNeoForgeBlockPackage() {
+        Forge1201Transformer transformer = new Forge1201Transformer(ShimIndex.empty());
+
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Pre",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Pre"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Pre$Result",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Pre$Result"));
+        assertEquals("net/neoforged/neoforge/event/level/block/CropGrowEvent$Post",
+                transformer.mapClass("net/minecraftforge/event/level/BlockEvent$CropGrowEvent$Post"));
+    }
+
+    @Test
+    void mapsRemovedForgeCommonTypesToVersionedFacades(@TempDir Path temp) throws Exception {
+        Map<String, Integer> facades = Map.of(
+                "legacyconnector/v1_20_1/net/minecraftforge/common/DungeonHooks", Opcodes.ACC_PUBLIC,
+                "legacyconnector/v1_20_1/net/minecraftforge/common/IExtensibleEnum",
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT);
+        Path classes = temp.resolve("classes");
+        for (var facade : facades.entrySet()) {
+            var writer = new ClassWriter(0);
+            writer.visit(Opcodes.V21, facade.getValue(), facade.getKey(), null, "java/lang/Object", null);
+            writer.visitEnd();
+            Path output = classes.resolve(facade.getKey() + ".class");
+            Files.createDirectories(output.getParent());
+            Files.write(output, writer.toByteArray());
+        }
+        Path index = temp.resolve("shim-index.txt");
+        ShimIndexGenerator.main(new String[]{index.toString(), classes.toString()});
+        try (InputStream input = Files.newInputStream(index)) {
+            Forge1201Transformer transformer = new Forge1201Transformer(ShimIndex.read(input));
+            assertEquals("legacyconnector/v1_20_1/net/minecraftforge/common/DungeonHooks",
+                    transformer.mapClass("net/minecraftforge/common/DungeonHooks"));
+            assertEquals("legacyconnector/v1_20_1/net/minecraftforge/common/IExtensibleEnum",
+                    transformer.mapClass("net/minecraftforge/common/IExtensibleEnum"));
+        }
+    }
 }
