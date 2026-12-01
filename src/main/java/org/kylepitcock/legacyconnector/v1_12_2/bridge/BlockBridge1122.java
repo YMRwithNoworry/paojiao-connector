@@ -81,6 +81,17 @@ public final class BlockBridge1122 {
         }
     }
 
+    /** Fluid states are cached while blocks register, before their modern fluid types are available. */
+    public static void refreshDeadBloodStateCache() {
+        synchronized (MODERN) {
+            for (var entry : MODERN.entrySet()) {
+                if (!FluidBridge1122.isDeadBlood(entry.getKey())) continue;
+                if (!(entry.getValue() instanceof Legacy1122Block block)) continue;
+                for (var state : block.getStateDefinition().getPossibleStates()) state.initCache();
+            }
+        }
+    }
+
     /**
      * The mod's own Forge {@code canCreatureSpawn(state, world, pos, placementType)} (its last parameter is a synthesized enum, so it is
      * found by name), or null when the block keeps the modern rule (a sturdy top face).

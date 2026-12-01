@@ -32,6 +32,7 @@ public class LegacyEntityRenderer1122 extends EntityRenderer<Entity> {
     private static final Map<Class<?>, Integer> FAILURES = new ConcurrentHashMap<>();
     private static final int MAX_FAILURES = 20;
     private static final ThreadLocal<Entity> DRAWING = new ThreadLocal<>();
+    private static final String SRP_ORB_BOOM_RENDERER = "com.dhanantry.scapeandrunparasites.client.renderer.entity.misc.RenderOrbBoom";
 
     public LegacyEntityRenderer1122(EntityRendererProvider.Context context) {
         super(context);
@@ -63,7 +64,11 @@ public class LegacyEntityRenderer1122 extends EntityRenderer<Entity> {
 
     @Override
     public boolean shouldRender(Entity entity, net.minecraft.client.renderer.culling.Frustum frustum, double camX, double camY, double camZ) {
-        if (CULLING_MODS && entity instanceof Host1122) entity.noCulling = true;
+        if (entity instanceof Host1122 host) {
+            if (CULLING_MODS) entity.noCulling = true;
+            var legacy = host.mcc$legacy();
+            if (legacy != null && usesOrbBoomPasses(RenderManager.mcc$instance().getEntityRenderObject(legacy))) return true;
+        }
         return super.shouldRender(entity, frustum, camX, camY, camZ);
     }
 
@@ -87,7 +92,8 @@ public class LegacyEntityRenderer1122 extends EntityRenderer<Entity> {
                 double y = Mth.lerp(partialTicks, entity.yOld, entity.getY()) - cam.y;
                 double z = Mth.lerp(partialTicks, entity.zOld, entity.getZ()) - cam.z;
                 int overlay = entity instanceof LivingEntity l ? LivingEntityRenderer.getOverlayCoords(l, 0.0F) : OverlayTexture.NO_OVERLAY;
-                RenderContext.beginWorld(pose, buffers, light, overlay);
+                // The orb writes its opaque sphere to depth before drawing its additive shell with depth writes off.
+                RenderContext.beginWorld(pose, buffers, light, overlay, RenderContext.KIND_WORLD, usesOrbBoomPasses(renderer));
                 pose.pushPose();
                 try {
                     legacyconnector.v1_12_2.net.minecraft.client.renderer.Tessellator.mcc$reset();
@@ -107,6 +113,10 @@ public class LegacyEntityRenderer1122 extends EntityRenderer<Entity> {
             }
         }
         super.render(entity, yaw, partialTicks, pose, buffers, light);
+    }
+
+    private static boolean usesOrbBoomPasses(Render<?> renderer) {
+        return renderer != null && renderer.getClass().getName().equals(SRP_ORB_BOOM_RENDERER);
     }
 
     /** RenderManager's view of the frame (1.12 cached it in cacheActiveRenderInfo): camera, angles, viewer, pointed entity, world. */
