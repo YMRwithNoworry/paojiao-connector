@@ -24,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.EntityBridge1122;
+import org.kylepitcock.legacyconnector.v1_12_2.compat.srparasites.SrpStationary1122;
 
 /**
  * Host of a 1.12.2 living entity. Being a vanilla {@link PathfinderMob} gives the legacy entity real navigation, movement, look and
@@ -34,6 +35,7 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
     static final EntityDataAccessor<CompoundTag> DATA = SynchedEntityData.defineId(MobHost1122.class, EntityDataSerializers.COMPOUND_TAG);
 
     private Entity legacy;
+    private boolean srpStationary;
     private float width = -1.0F;
     private float height = -1.0F;
     private int failedTicks;
@@ -50,7 +52,10 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
             Class<?> cls = Hosts1122.classFor(type);
             if (cls != null) legacy = Hosts1122.construct(cls, this, level);
         }
-        if (legacy != null) EntityBridge1122.bind(legacy, this);
+        if (legacy != null) {
+            srpStationary = SrpStationary1122.isStationary(legacy);
+            EntityBridge1122.bind(legacy, this);
+        }
     }
 
     @Override
@@ -123,7 +128,13 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
     public void aiStep() {
         EntityLivingBase l = living();
         if (l == null) super.aiStep();
-        else l.onLivingUpdate();
+        else {
+            boolean anchorStationary = srpStationary && !level().isClientSide();
+            double anchorX = anchorStationary ? Entity.mcc$get$prevPosX(legacy) : 0.0D;
+            double anchorZ = anchorStationary ? Entity.mcc$get$prevPosZ(legacy) : 0.0D;
+            l.onLivingUpdate();
+            if (anchorStationary) SrpStationary1122.restoreHorizontalPosition(legacy, anchorX, anchorZ);
+        }
     }
 
     @Override
@@ -773,6 +784,7 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
         Entity read = SpawnData1122.read(this, legacy, buf);
         if (legacy == null && read != null) {
             legacy = read;
+            srpStationary = SrpStationary1122.isStationary(legacy);
             EntityBridge1122.bind(legacy, this);
         }
     }
