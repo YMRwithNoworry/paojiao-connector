@@ -84,9 +84,12 @@ public final class SrpcotesiaApiCompat {
     private static final String BIOME_BASE = "com/dhanantry/scapeandrunparasites/world/biome/BiomeParasiteBase";
     private static final String BIOME_DECORATOR = "com/dhanantry/scapeandrunparasites/world/biome/BiomeParasiteDecorator";
     private static final String SALT_DECORATOR = "com/srpcotesia/biomes/BiomeSaltDecorator";
+    private static final String LOOT_MANAGER = "com/srpcotesia/util/LootManager";
+    private static final String LOOT_MANAGER_DROP_STRING = LOOT_MANAGER + "$DropString";
     private static final String BASE_CTOR = "(L" + BIOME_BASE + ";)V";
     private static final String SRP_SAVE_DATA = "com/dhanantry/scapeandrunparasites/world/SRPSaveData";
     private static final String ENTITY_PARASITE = "com/dhanantry/scapeandrunparasites/entity/ai/misc/EntityParasiteBase";
+    private static final String FIND_DROP_STRING_DESC = "(L" + LOOT_MANAGER_DROP_STRING + ";L" + ENTITY_PARASITE + ";)V";
     private static final String PARASITE_EVENT_ENTITY = "com/dhanantry/scapeandrunparasites/util/ParasiteEventEntity";
     private static final String PARASITE_SUMMON = "com/dhanantry/scapeandrunparasites/util/spawn/ParasiteSummon";
     private static final String ENTITY_P_INFECTED = "com/dhanantry/scapeandrunparasites/entity/ai/misc/EntityPInfected";
@@ -237,7 +240,8 @@ public final class SrpcotesiaApiCompat {
         if (jar.version != LegacyVersion.V1_12_2 || jar.mods.stream().map(mod -> mod.legacyId)
                 .noneMatch(id -> id != null && id.equalsIgnoreCase(MOD_ID))) return 0;
 
-        int changes = adaptCotesiaAssetReferences(classes, resources, peers.containsKey(BIOME_BASE));
+        int changes = adaptNullSafeLootManager(classes);
+        changes += adaptCotesiaAssetReferences(classes, resources, peers.containsKey(BIOME_BASE));
         ClassInfo biomeBase = peers.get(BIOME_BASE);
         if (biomeBase != null) {
             if (!peers.containsKey(OLD_BIOME)) {
@@ -267,6 +271,34 @@ public final class SrpcotesiaApiCompat {
         changes += adaptRemainingEntityMixins(classes, peers, remapper);
         changes += adaptScaryOrbRename(peers, remapper);
         return changes;
+    }
+
+    /** A few BioCost entries cannot create a parasite instance; Cotesia treats those as having no loot. */
+    private static int adaptNullSafeLootManager(Map<String, byte[]> classes) {
+        byte[] bytes = classes.get(LOOT_MANAGER);
+        if (bytes == null) return 0;
+
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        MethodNode method = node.methods.stream()
+                .filter(candidate -> candidate.name.equals("findDropString") && candidate.desc.equals(FIND_DROP_STRING_DESC))
+                .findFirst().orElse(null);
+        if (method == null || method.instructions.size() == 0) return 0;
+
+        LabelNode nonNullMob = new LabelNode();
+        InsnList guard = new InsnList();
+        guard.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        guard.add(new JumpInsnNode(Opcodes.IFNONNULL, nonNullMob));
+        guard.add(new InsnNode(Opcodes.RETURN));
+        guard.add(nonNullMob);
+        guard.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        method.instructions.insert(guard);
+        method.maxStack = Math.max(method.maxStack, 1);
+
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        classes.put(LOOT_MANAGER, writer.toByteArray());
+        return 1;
     }
 
     private static int adaptCotesiaAssetReferences(Map<String, byte[]> classes, Map<String, byte[]> resources,

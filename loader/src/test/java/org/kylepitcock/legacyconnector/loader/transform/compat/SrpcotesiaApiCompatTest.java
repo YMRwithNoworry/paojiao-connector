@@ -29,6 +29,8 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.FrameNode;
+import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
@@ -59,6 +61,8 @@ class SrpcotesiaApiCompatTest {
     private static final String BASE_CTOR = "(L" + BIOME_BASE + ";)V";
     private static final String SRP_SAVE_DATA = "com/dhanantry/scapeandrunparasites/world/SRPSaveData";
     private static final String ENTITY_PARASITE = "com/dhanantry/scapeandrunparasites/entity/ai/misc/EntityParasiteBase";
+    private static final String LOOT_MANAGER = "com/srpcotesia/util/LootManager";
+    private static final String LOOT_MANAGER_DROP_STRING = LOOT_MANAGER + "$DropString";
     private static final String PARASITE_EVENT_ENTITY = "com/dhanantry/scapeandrunparasites/util/ParasiteEventEntity";
     private static final String PARASITE_SUMMON = "com/dhanantry/scapeandrunparasites/util/spawn/ParasiteSummon";
     private static final String ENTITY_P_INFECTED = "com/dhanantry/scapeandrunparasites/entity/ai/misc/EntityPInfected";
@@ -92,6 +96,7 @@ class SrpcotesiaApiCompatTest {
     private static final String SUMMON_M_TWO_HANDLER_DESC = "(Lnet/minecraft/entity/Entity;L" + ENTITY_PARASITE + ";[Ljava/lang/String;IDDDLnet/minecraft/entity/EntityLivingBase;Z)Lnet/minecraft/entity/Entity;";
     private static final String OLD_GET_FERAL_DESC = "()L" + ENTITY_P_FERAL + ";";
     private static final String NEW_GET_FERAL_DESC = "(Lnet/minecraft/world/World;)L" + ENTITY_P_FERAL + ";";
+
     private static final String CONVERT_ENTITY_FERAL_DESC = "(Lnet/minecraft/entity/EntityLivingBase;Lnet/minecraft/nbt/NBTTagCompound;Z[Ljava/lang/String;)Z";
     private static final String GET_FERAL_HANDLER = "srpcotesia$convertEntityFeral$getFeral";
     private static final String PARASITE_BASE_MIXIN = "com/srpcotesia/mixin/entity/EntityParasiteBaseMixin";
@@ -179,6 +184,40 @@ class SrpcotesiaApiCompatTest {
     private static final String NEEDLER_HANDLER_DESC = "(Lnet/minecraft/entity/EntityLivingBase;ILorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V";
     private static final String INFECT_TARGET = "Lnet/minecraft/entity/EntityLivingBase;addPotionEffect(Lnet/minecraft/potion/PotionEffect;)V";
     private static final String SPAWN_INSIDER_TARGET = "Lcom/dhanantry/scapeandrunparasites/util/ParasiteEventEntity;spawnInsider(Lnet/minecraft/entity/EntityLivingBase;Lnet/minecraft/world/World;Lnet/minecraft/nbt/NBTTagCompound;)V";
+
+    @Test
+    void nullParasiteDuringConfigSyncProducesNoLootInsteadOfThrowing() throws Exception {
+        ClassNode lootManager = new ClassNode();
+        lootManager.version = Opcodes.V1_8;
+        lootManager.access = Opcodes.ACC_PUBLIC;
+        lootManager.name = LOOT_MANAGER;
+        lootManager.superName = "java/lang/Object";
+
+        MethodNode findDropString = new MethodNode(Opcodes.ACC_PUBLIC, "findDropString",
+                "(L" + LOOT_MANAGER_DROP_STRING + ";L" + ENTITY_PARASITE + ";)V", null, null);
+        InsnList instructions = findDropString.instructions;
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, ENTITY_PARASITE, "getParasiteIDRegister", "()I", false));
+        instructions.add(new InsnNode(Opcodes.POP));
+        instructions.add(new InsnNode(Opcodes.RETURN));
+        findDropString.maxStack = 1;
+        findDropString.maxLocals = 3;
+        lootManager.methods.add(findDropString);
+
+        Map<String, byte[]> classes = new LinkedHashMap<>();
+        classes.put(LOOT_MANAGER, writeNode(lootManager));
+
+        assertEquals(1, SrpcotesiaApiCompat.apply(cotesiaJar(), classes, Map.of(), newRemapper()));
+
+        ClassNode adapted = readNode(classes.get(LOOT_MANAGER));
+        MethodNode method = adapted.methods.stream().filter(candidate -> candidate.name.equals("findDropString"))
+                .findFirst().orElseThrow();
+        assertEquals(Opcodes.ALOAD, method.instructions.get(0).getOpcode());
+        assertEquals(Opcodes.IFNONNULL, method.instructions.get(1).getOpcode());
+        assertEquals(Opcodes.RETURN, method.instructions.get(2).getOpcode());
+        assertEquals(Opcodes.F_SAME, ((FrameNode) method.instructions.get(4)).type);
+        new Analyzer<>(new BasicVerifier()).analyze(adapted.name, method);
+    }
 
     @Test
     void mapsLegacyCotesiaGoreVariantsToSplitFamilyBlocks() throws Exception {
