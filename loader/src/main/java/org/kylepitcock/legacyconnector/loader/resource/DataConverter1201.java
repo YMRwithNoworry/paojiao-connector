@@ -1278,7 +1278,9 @@ public final class DataConverter1201 {
 
     // ---- int providers and spawner categories ------------------------------------------------------------------------------------------
 
-    private static final Set<String> NESTED_INT_PROVIDERS = Set.of("minecraft:uniform", "minecraft:biased_to_bottom", "minecraft:clamped", "minecraft:clamped_normal");
+    private static final Set<String> NESTED_INT_PROVIDERS = Set.of(
+            "uniform", "biased_to_bottom", "clamped", "clamped_normal",
+            "minecraft:uniform", "minecraft:biased_to_bottom", "minecraft:clamped", "minecraft:clamped_normal");
     private static final Set<String> VANILLA_MOB_CATEGORIES = Set.of("monster", "creature", "ambient", "axolotls", "underground_water_creature", "water_creature", "water_ambient", "misc");
 
     /**
