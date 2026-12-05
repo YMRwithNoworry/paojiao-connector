@@ -63,8 +63,12 @@ public class CreativeTabs {
     }
 
     /** Icon item: mods override one of these. */
-    public ItemStack getTabIconItem() {
+    public ItemStack createIcon() {
         return ItemStack.EMPTY;
+    }
+
+    public ItemStack getTabIconItem() {
+        return createIcon();
     }
 
     public ItemStack getIconItemStack() {

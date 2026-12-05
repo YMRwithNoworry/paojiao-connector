@@ -61,6 +61,11 @@ public final class LegacyModContainer1122 extends legacyconnector.v1_12_2.net.mi
     }
 
     @Override
+    public File getResourcePackSource() {
+        return record.sourceFile().toFile();
+    }
+
+    @Override
     public ModMetadata getMetadata() {
         return metadata;
     }

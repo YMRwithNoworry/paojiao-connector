@@ -165,11 +165,11 @@ public class FMLClientHandler {
         List<legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack> packs = new ArrayList<>();
         for (var container : containers) {
             try {
-                File source = container.getSource();
+                File source = resourcePackSource(container);
                 if (source == null || !source.exists()) continue;
                 legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack pack;
-                if (source.isDirectory()) pack = new FMLFolderResourcePack(container);
-                else if (source.isFile()) pack = new FMLFileResourcePack(container);
+                if (source.isDirectory()) pack = new FMLFolderResourcePack(container, source);
+                else if (source.isFile()) pack = new FMLFileResourcePack(container, source);
                 else continue;
                 pack.getResourceDomains();
                 packs.add(pack);
@@ -185,13 +185,22 @@ public class FMLClientHandler {
     public legacyconnector.v1_12_2.net.minecraft.client.resources.IResourcePack getResourcePackFor(String modId) {
         // a legacy mod: FML's pack over its jar or folder, which knows its mod container
         var legacy = modId == null ? null : legacyconnector.v1_12_2.net.minecraftforge.fml.common.Loader.instance().getIndexedModList().get(modId);
-        if (legacy != null && legacy.getSource() != null && legacy.getSource().exists()) {
-            return legacy.getSource().isDirectory() ? new FMLFolderResourcePack(legacy) : new FMLFileResourcePack(legacy);
+        if (legacy != null) {
+            File source = resourcePackSource(legacy);
+            if (source != null && source.exists()) {
+                return source.isDirectory() ? new FMLFolderResourcePack(legacy, source) : new FMLFileResourcePack(legacy, source);
+            }
         }
         var file = modId == null ? null : net.neoforged.fml.ModList.get().getModFileById(modId);
         if (file == null) return null;
         java.io.File path = file.getFile().getFilePath().toFile();
         return path.isDirectory() ? new legacyconnector.v1_12_2.net.minecraft.client.resources.FolderResourcePack(path)
                 : new legacyconnector.v1_12_2.net.minecraft.client.resources.FileResourcePack(path);
+    }
+
+    private static File resourcePackSource(legacyconnector.v1_12_2.net.minecraftforge.fml.common.ModContainer container) {
+        File source = container.getResourcePackSource();
+        if (source == null || !source.exists()) source = container.getSource();
+        return source;
     }
 }

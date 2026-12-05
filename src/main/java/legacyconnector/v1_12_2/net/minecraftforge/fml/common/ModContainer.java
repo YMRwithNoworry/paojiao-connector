@@ -13,6 +13,11 @@ public interface ModContainer {
 
     File getSource();
 
+    /** The mod archive exposed to legacy resource-pack scanners, which may include compatibility-generated assets. */
+    default File getResourcePackSource() {
+        return getSource();
+    }
+
     ModMetadata getMetadata();
 
     Object getMod();

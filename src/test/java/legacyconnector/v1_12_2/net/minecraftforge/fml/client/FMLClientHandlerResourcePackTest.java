@@ -27,19 +27,29 @@ class FMLClientHandlerResourcePackTest {
     Path tempDir;
 
     @Test
-    void exposesLegacyJarResourcesThroughTheReflectiveForgePackList() throws Exception {
+    void exposesTranslatedLegacyJarResourcesThroughTheReflectiveForgePackList() throws Exception {
         String model = "{\"format_version\":\"1.12.0\"}";
-        Path source = tempDir.resolve("srpcotesia.jar");
+        Path source = tempDir.resolve("srpcotesia-original.jar");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(source))) {
             zip.putNextEntry(new ZipEntry("assets/srpcotesia/geo/factory.geo.json"));
             zip.write(model.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        String animation = "{\"animations\":{}}";
+        Path translated = tempDir.resolve("srpcotesia-translated.jar");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(translated))) {
+            zip.putNextEntry(new ZipEntry("assets/srpcotesia/geo/factory.geo.json"));
+            zip.write(model.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("assets/srpcotesia/animations/factory.animation.json"));
+            zip.write(animation.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
 
         Field field = FMLClientHandler.class.getDeclaredField("resourcePackList");
         assertEquals(List.class, field.getType());
 
-        List<IResourcePack> packs = FMLClientHandler.mcc$resourcePacks(List.of(new TestModContainer(source.toFile())));
+        List<IResourcePack> packs = FMLClientHandler.mcc$resourcePacks(List.of(new TestModContainer(source.toFile(), translated.toFile())));
         assertEquals(1, packs.size());
         FileResourcePack pack = assertInstanceOf(FileResourcePack.class, packs.getFirst());
         try (pack) {
@@ -52,10 +62,15 @@ class FMLClientHandlerResourcePackTest {
             try (var input = pack.getInputStream(geoModel)) {
                 assertEquals(model, new String(input.readAllBytes(), StandardCharsets.UTF_8));
             }
+            ResourceLocation adaptedAnimation = new ResourceLocation("srpcotesia", "animations/factory.animation.json");
+            assertTrue(pack.resourceExists(adaptedAnimation), "legacy animation scanners must see compatibility-generated assets");
+            try (var input = pack.getInputStream(adaptedAnimation)) {
+                assertEquals(animation, new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            }
         }
     }
 
-    private record TestModContainer(File source) implements ModContainer {
+    private record TestModContainer(File source, File resourcePackSource) implements ModContainer {
         @Override
         public String getModId() {
             return "srpcotesia";
@@ -74,6 +89,11 @@ class FMLClientHandlerResourcePackTest {
         @Override
         public File getSource() {
             return source;
+        }
+
+        @Override
+        public File getResourcePackSource() {
+            return resourcePackSource;
         }
 
         @Override

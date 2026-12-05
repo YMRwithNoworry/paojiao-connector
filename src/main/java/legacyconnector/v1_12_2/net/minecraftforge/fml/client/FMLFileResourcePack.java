@@ -14,7 +14,11 @@ public class FMLFileResourcePack extends FileResourcePack implements FMLContaine
     private final ModContainer container;
 
     public FMLFileResourcePack(ModContainer container) {
-        super(container.getSource());
+        this(container, container.getResourcePackSource());
+    }
+
+    public FMLFileResourcePack(ModContainer container, java.io.File resourcePackFile) {
+        super(resourcePackFile);
         this.container = container;
     }
 
