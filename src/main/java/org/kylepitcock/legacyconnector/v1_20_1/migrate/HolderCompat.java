@@ -201,7 +201,15 @@ public final class HolderCompat {
 
     /** The unwrapped {@code Enchantments.X} (a resource key in 1.21.1, the object in 1.20.1). */
     public static LegacyEnchantment enchantment(ResourceKey<Enchantment> key) {
-        return LegacyEnchantments.legacy(MigrateContext.provider().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key));
+        var lookup = MigrateContext.provider().lookup(Registries.ENCHANTMENT);
+        if (lookup.isPresent()) return LegacyEnchantments.legacy(lookup.get().getOrThrow(key));
+        // 生成数据包时动态注册表尚未加载，但旧版兼容性回调已经可以读取原版附魔常量。
+        return LegacyEnchantment.ofBootstrap(VanillaEnchantments.LOOKUP.getOrThrow(key));
+    }
+
+    private static final class VanillaEnchantments {
+        static final net.minecraft.core.HolderLookup.RegistryLookup<Enchantment> LOOKUP =
+                net.minecraft.data.registries.VanillaRegistries.createLookup().lookupOrThrow(Registries.ENCHANTMENT);
     }
 
     /** {@code EnchantmentInstance.enchantment} (a holder in 1.21.1). */
