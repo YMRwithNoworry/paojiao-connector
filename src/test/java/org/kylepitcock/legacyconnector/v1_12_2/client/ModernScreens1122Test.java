@@ -1,6 +1,7 @@
 package org.kylepitcock.legacyconnector.v1_12_2.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,5 +30,11 @@ class ModernScreens1122Test {
         assertEquals("More World Options...", anchor.displayString);
         assertTrue(ScreenEvents1122.isWorldOptionsAnchor(anchor));
         assertNull(ScreenEvents1122.worldOptionsAnchor(new GuiScreen(), 640, 360, "More World Options..."));
+    }
+
+    @Test
+    void slowWorldCreationCallbacksAreReportedOnlyAfterAQuarterSecond() {
+        assertFalse(ScreenEvents1122.isSlowWorldCreationCallback(249_999_999L));
+        assertTrue(ScreenEvents1122.isSlowWorldCreationCallback(250_000_000L));
     }
 }

@@ -21,6 +21,8 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.kylepitcock.legacyconnector.v1_7_10.client.RenderContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Forge's client events for 1.12.2 mods from the modern ones: screens opening (the title screen is announced as a {@link GuiMainMenu}),
@@ -30,6 +32,8 @@ import org.kylepitcock.legacyconnector.v1_7_10.client.RenderContext;
 public final class ScreenEvents1122 {
     private ScreenEvents1122() {}
 
+    private static final Logger LOG = LoggerFactory.getLogger("LegacyConnector/Gui");
+    private static final long SLOW_WORLD_CREATION_CALLBACK_NANOS = 250_000_000L;
     private static final Map<Screen, GuiScreen> VIEWS = new WeakHashMap<>();
 
     /** A legacy stand-in of a modern screen. */
@@ -77,9 +81,12 @@ public final class ScreenEvents1122 {
     /** The GuiOpenEvent of legacy screens is posted when they are displayed ({@code ClientGui1122.display}); this one is for the game's screens. */
     private static void onOpening(ScreenEvent.Opening e) {
         if (legacyHost(e.getNewScreen()) || !wants(GuiOpenEvent.class)) return;
+        long started = isWorldCreationScreen(e.getNewScreen()) ? System.nanoTime() : 0L;
         GuiScreen original = legacyOf(e.getNewScreen());
         GuiOpenEvent legacy = new GuiOpenEvent(original);
-        if (MinecraftForge.EVENT_BUS.post(legacy)) {
+        boolean canceled = MinecraftForge.EVENT_BUS.post(legacy);
+        warnIfSlowWorldCreationCallback(e.getNewScreen(), "GuiOpenEvent", started);
+        if (canceled) {
             e.setCanceled(true);
         } else if (legacy.getGui() != original) {
             e.setNewScreen(legacy.getGui() == null ? null : ClientGui1122.host(legacy.getGui()));
@@ -101,6 +108,7 @@ public final class ScreenEvents1122 {
         if (legacyHost(screen)) return; // their InitGuiEvents are posted by GuiScreen.setWorldAndResolution
         // a listener of Pre or Post does not count as one of the base class
         if (!wants(GuiScreenEvent.InitGuiEvent.Pre.class) && !wants(GuiScreenEvent.InitGuiEvent.Post.class)) return;
+        long started = isWorldCreationScreen(screen) ? System.nanoTime() : 0L;
         GuiScreen view = legacyOf(screen);
         view.setGuiSize(screen.width, screen.height);
         if (view instanceof Modern m) m.mcc$sync();
@@ -143,6 +151,23 @@ public final class ScreenEvents1122 {
                 taken.add(spot);
             }
             e.addListener(new ButtonWidget(view, b));
+        }
+        warnIfSlowWorldCreationCallback(screen, "GuiScreenEvent.InitGui", started);
+    }
+
+    static boolean isSlowWorldCreationCallback(long elapsedNanos) {
+        return elapsedNanos >= SLOW_WORLD_CREATION_CALLBACK_NANOS;
+    }
+
+    private static boolean isWorldCreationScreen(Screen screen) {
+        return screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+    }
+
+    private static void warnIfSlowWorldCreationCallback(Screen screen, String callback, long started) {
+        if (started == 0L) return;
+        long elapsed = System.nanoTime() - started;
+        if (isSlowWorldCreationCallback(elapsed)) {
+            LOG.warn("Legacy {} handling of the world creation screen took {} ms", callback, elapsed / 1_000_000L);
         }
     }
 
