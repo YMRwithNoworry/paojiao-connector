@@ -322,6 +322,7 @@ public final class Forge1201Transformer {
         int palladiumCoreOverlayChanges = 0;
         int palladiumCoreLightningMixinChanges = 0;
         int registeredArmorChanges = 0;
+        int jadeProviderBridgeChanges = 0;
         int taczArcanaCompatibilityChanges = 0;
         int modernMayhemCompatibilityChanges = 0;
         boolean adaptRegisteredArmor = SuperbWarfareArmor1201.accepts(ownIds, frameDependencies.keySet());
@@ -369,6 +370,8 @@ public final class Forge1201Transformer {
             // Replace the removed SkinTextureCallback API before the generic soft-link pass.
             int palladiumPlayerSkinFetcherChange = PalladiumPlayerSkinFetcher1201.apply(node);
             palladiumPlayerSkinFetcherChanges += palladiumPlayerSkinFetcherChange;
+            int jadeProviderBridgeChange = org.kylepitcock.legacyconnector.loader.transform.compat.JadeProviderCompat1201.apply(node);
+            jadeProviderBridgeChanges += jadeProviderBridgeChange;
             int registeredArmorChange = adaptRegisteredArmor ? SuperbWarfareArmor1201.apply(node) : 0;
             registeredArmorChanges += registeredArmorChange;
             Mc1201Migration.Counts changed = Mc1201Migration.apply(node, hierarchy);
@@ -415,8 +418,12 @@ public final class Forge1201Transformer {
                     + palladiumPlayerSkinFetcherChange + palladiumCommandFunctionChange
                     + palladiumFlightHandlerChange + palladiumCustomProjectileChange
                     + palladiumCoreOverlayChange + palladiumCoreLightningMixinChange + registeredArmorChange + settingsCallbacks
-                    + taczArcanaChange + modernMayhemChange
+                    + jadeProviderBridgeChange + taczArcanaChange + modernMayhemChange
                     + mixinStats.adapters - previousMixinAdapters);
+        }
+        if (jadeProviderBridgeChanges > 0) {
+            result.notes.add("Legacy Jade entity/block providers bridged to the 1.21.1 Accessor signature: "
+                    + jadeProviderBridgeChanges + " provider class(es)");
         }
         if (taczArcanaCompatibilityChanges > 0) {
             result.notes.add("TaCZ Arcana compatibility: native startup configuration, Camera.move, bullet spawn-data, HUD render, SimpleBedrockModel first-person, and connection protocol bridges");
