@@ -91,7 +91,9 @@ final class CallRewrites1201 {
     /** owner.name+desc of an instance call to {helper name, helper descriptor (receiver first)}. */
     private static final Map<String, String[]> STATICS = Map.of(
             "net/neoforged/bus/api/IEventBus.post(Lnet/neoforged/bus/api/Event;)Z",
-            new String[] {"post", "(Lnet/neoforged/bus/api/IEventBus;Lnet/neoforged/bus/api/Event;)Z"});
+            new String[] {"post", "(Lnet/neoforged/bus/api/IEventBus;Lnet/neoforged/bus/api/Event;)Z"},
+            "net/minecraft/world/damagesource/DamageSource.isIndirect()Z",
+            new String[] {"damageSourceIsIndirect", "(Lnet/minecraft/world/damagesource/DamageSource;)Z"});
 
     private CallRewrites1201() {}
 

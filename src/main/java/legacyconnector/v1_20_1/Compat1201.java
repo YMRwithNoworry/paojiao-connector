@@ -22,6 +22,11 @@ public final class Compat1201 {
         throw new IllegalArgumentException("No equipment slot for type " + type + " and index " + index);
     }
 
+    /** 1.20.1 exposed this predicate directly; in 1.21.1 it is the distinction between causing and direct entities. */
+    public static boolean damageSourceIsIndirect(net.minecraft.world.damagesource.DamageSource source) {
+        return source.getEntity() != source.getDirectEntity();
+    }
+
     /** Forge's {@code IEventBus.post} returned true when a listener cancelled the event; NeoForge's returns the event. */
     public static boolean post(IEventBus bus, Event event) {
         bus.post(event);
