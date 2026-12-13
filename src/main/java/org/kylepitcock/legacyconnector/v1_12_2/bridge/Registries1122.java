@@ -36,7 +36,8 @@ public final class Registries1122 {
             new Reg<>(legacyconnector.v1_12_2.net.minecraft.item.crafting.IRecipe.class, RecipeBridge1122::add);
     /** Registries whose entry classes only the synthesizer provides (biomes, entities, villager professions, potion types): typed when their event is posted. */
     public static final Reg<legacyconnector.v1_12_2.net.minecraft.world.biome.Biome> BIOMES =
-            new Reg<>(legacyconnector.v1_12_2.net.minecraft.world.biome.Biome.class, b -> {});
+            new Reg<>(legacyconnector.v1_12_2.net.minecraft.world.biome.Biome.class,
+                    legacyconnector.v1_12_2.net.minecraftforge.common.BiomeDictionary::makeBestGuess);
     public static final Reg<legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.EntityEntry> ENTITIES =
             new Reg<>(legacyconnector.v1_12_2.net.minecraftforge.fml.common.registry.EntityEntry.class, e -> org.kylepitcock.legacyconnector.v1_12_2.entity.Hosts1122.register(e));
 
