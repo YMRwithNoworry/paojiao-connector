@@ -16,7 +16,10 @@ public final class StaticFields {
         Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) theUnsafe.get(null);
-        unsafe.ensureClassInitialized(f.getDeclaringClass());
+        // Unsafe.ensureClassInitialized was removed after Java 23. Class.forName keeps
+        // the final-field write valid on both the Java 21 toolchain and newer launchers.
+        Class<?> owner = f.getDeclaringClass();
+        Class.forName(owner.getName(), true, owner.getClassLoader());
         unsafe.putObjectVolatile(unsafe.staticFieldBase(f), unsafe.staticFieldOffset(f), value);
     }
 }
