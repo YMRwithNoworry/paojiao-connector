@@ -237,6 +237,11 @@ public final class WorldScreenshotTest {
     }
 
     private static void queueScript() {
+        if ("credits".equals(System.getProperty("legacyconnector.shotScenario"))) {
+            add(waitForWorld(), wait(25), shot("credits_start"), wait(30), shot("credits_flow"),
+                    wait(130), shot("credits_end"), run(Minecraft::stop));
+            return;
+        }
         int tour = intProp("legacyconnector.shotTour", 6);
         int perModBlocks = intProp("legacyconnector.shotBlocksPerMod", 24);
         int perModItems = intProp("legacyconnector.shotItemsPerMod", 36);
