@@ -8,6 +8,30 @@ import org.junit.jupiter.api.Test;
 
 class SrpSpawnCompat1122Test {
     @Test
+    void samplesTheFirstSectionOfModernFlatWorlds() {
+        Random random = new Random(42);
+        boolean sampledSurface = false;
+        for (int i = 0; i < 128; i++) {
+            int y = SrpSpawnCompat1122.spawnY(random, -60, -64);
+            assertTrue(y >= -64 && y < -48);
+            if (y == -60) sampledSurface = true;
+        }
+        assertTrue(sampledSurface);
+    }
+
+    @Test
+    void preservesTheOriginalRollForOrdinaryTerrain() {
+        Random original = new Random(17);
+        Random adapted = new Random(17);
+        for (int floor : new int[]{-64, 0}) {
+            for (int height : new int[]{4, 15, 16, 63, 64, 80, 150}) {
+                int bound = (height / 16 + 1) * 16;
+                assertEquals(original.nextInt(bound), SrpSpawnCompat1122.spawnY(adapted, height, floor));
+            }
+        }
+    }
+
+    @Test
     void parsesTheLegacyMaximumAndMinimumCountFields() {
         assertEquals(3, SrpSpawnCompat1122.rollLegacySpawnCount(new String[]{"srparasites:buglin", "3", "3"}, new Random(1)));
         for (int seed = 0; seed < 100; seed++) {

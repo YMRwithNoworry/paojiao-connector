@@ -86,6 +86,7 @@ public final class SrpApiCompat {
     private static final String LEGACY_BECKON_TIMER_HELPER_DESC = "(IIII)I";
     private static final String SRP_PACKET_BIOME_CHANGE = "com/dhanantry/scapeandrunparasites/network/SRPPacketBiomeChange";
     private static final String SRP_SPAWNING = "com/dhanantry/scapeandrunparasites/init/SRPSpawning";
+    private static final String PARASITE_SPAWNER = "com/dhanantry/scapeandrunparasites/world/SRPWorldParasiteSpawner";
     private static final String BECKON_INFESTATION = "com/dhanantry/scapeandrunparasites/util/convert/BeckonBlockInfestation";
     private static final String BIOME_PARASITE_BASE = "com/dhanantry/scapeandrunparasites/world/biome/BiomeParasiteBase";
     private static final String BIOME_UPDATE_QUEUE = "com/dhanantry/scapeandrunparasites/util/handlers/BiomeUpdateQueue";
@@ -249,6 +250,7 @@ public final class SrpApiCompat {
         boolean currentReinforcementChanceApi = isSrparasites(jar)
                 && hasCurrentReinforcementChanceApi(srpCompatibilityPeers);
         int changes = SrpCotesiaParticleCompat.applyToSrp(jar, classes, peers);
+        if (isSrparasites(jar)) changes += adaptParasiteSpawnHeight(classes);
         if (splitGoreApi) changes += remapSrpExtraGoreTypeLookup(classes);
         if (jar.version == LegacyVersion.V1_12_2 && hasCurrentMinimumAttackApi(peers.get(ENTITY_PARASITE), jar.version)) {
             changes += remapLegacyMinimumAttackCalls(classes);
@@ -412,6 +414,38 @@ public final class SrpApiCompat {
     private static boolean isSrparasites(LegacyJar jar) {
         return jar.version == LegacyVersion.V1_12_2 && jar.mods.stream().anyMatch(mod -> mod.legacyId != null
                 && mod.legacyId.equalsIgnoreCase("srparasites"));
+    }
+
+    private static int adaptParasiteSpawnHeight(Map<String, byte[]> classes) {
+        byte[] bytes = classes.get(PARASITE_SPAWNER);
+        if (bytes == null) return 0;
+        ClassNode node = new ClassNode(Opcodes.ASM9);
+        new ClassReader(bytes).accept(node, 0);
+        String positionDesc = "(L" + WORLD + ";II)L" + BLOCK_POS + ";";
+        if (findMethod(node, "getRandomChunkPosition", positionDesc) == null) return 0;
+
+        int changes = 0;
+        for (MethodNode method : node.methods) {
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+                if (call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals(PARASITE_SPAWNER)
+                        && call.name.equals("getRandomChunkPosition") && call.desc.equals(positionDesc)) {
+                    call.owner = SRP_SPAWN_HELPER;
+                } else if (call.getOpcode() == Opcodes.INVOKEVIRTUAL && (call.owner.equals(WORLD) || call.owner.equals(WORLD + "Server"))
+                        && (call.name.equals("func_180495_p") || call.name.equals("getBlockState"))
+                        && call.desc.equals("(L" + BLOCK_POS + ";)" + STATE_DESC)) {
+                    call.setOpcode(Opcodes.INVOKESTATIC);
+                    call.owner = SRP_SPAWN_HELPER;
+                    call.name = "spawnBlockState";
+                    call.desc = "(L" + WORLD + ";L" + BLOCK_POS + ";)" + STATE_DESC;
+                } else {
+                    continue;
+                }
+                changes++;
+            }
+        }
+        if (changes > 0) classes.put(PARASITE_SPAWNER, writeClass(node));
+        return changes;
     }
 
     private static boolean hasCurrentReinforcementChanceApi(Map<String, ClassInfo> peers) {

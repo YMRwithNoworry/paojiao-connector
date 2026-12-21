@@ -456,6 +456,47 @@ class SrpApiCompatTest {
     }
 
     @Test
+    void adaptsBothHeightSelectionAndGroundChecksInTheParasiteSpawner() throws Exception {
+        String owner = "com/dhanantry/scapeandrunparasites/world/SRPWorldParasiteSpawner";
+        String helper = "org/kylepitcock/legacyconnector/v1_12_2/compat/srparasites/SrpSpawnCompat1122";
+        String position = "(L" + WORLD + ";II)L" + BLOCK_POS + ";";
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object", null);
+        var picker = writer.visitMethod(Opcodes.ACC_STATIC, "getRandomChunkPosition", position, null, null);
+        picker.visitCode();
+        picker.visitInsn(Opcodes.ACONST_NULL);
+        picker.visitInsn(Opcodes.ARETURN);
+        picker.visitMaxs(0, 0);
+        picker.visitEnd();
+        String desc = "(L" + WORLD + "Server;)" + STATE_DESC;
+        var check = writer.visitMethod(Opcodes.ACC_STATIC, "check", desc, null, null);
+        check.visitCode();
+        check.visitVarInsn(Opcodes.ALOAD, 0);
+        check.visitVarInsn(Opcodes.ALOAD, 0);
+        check.visitInsn(Opcodes.ICONST_0);
+        check.visitInsn(Opcodes.ICONST_0);
+        check.visitMethodInsn(Opcodes.INVOKESTATIC, owner, "getRandomChunkPosition", position, false);
+        check.visitMethodInsn(Opcodes.INVOKEVIRTUAL, WORLD + "Server", "func_180495_p", "(L" + BLOCK_POS + ";)" + STATE_DESC, false);
+        check.visitInsn(Opcodes.ARETURN);
+        check.visitMaxs(0, 0);
+        check.visitEnd();
+        writer.visitEnd();
+
+        Map<String, byte[]> classes = new LinkedHashMap<>();
+        classes.put(owner, writer.toByteArray());
+        assertEquals(2, SrpApiCompat.apply(srpParasitesJar(), classes, Map.of()));
+        assertEquals(0, SrpApiCompat.apply(srpParasitesJar(), classes, Map.of()));
+        MethodNode adapted = findMethod(read(classes.get(owner)), "check", desc);
+        new Analyzer<>(new BasicVerifier()).analyze(owner, adapted);
+        for (AbstractInsnNode instruction : adapted.instructions) {
+            if (instruction instanceof MethodInsnNode call) {
+                assertEquals(helper, call.owner);
+                assertEquals(Opcodes.INVOKESTATIC, call.getOpcode());
+            }
+        }
+    }
+
+    @Test
     void restoresTheLegacyMutablePhaseSpawnListsOnTheCurrentSrpPeer() throws Exception {
         byte[] original = currentPhaseSpawnListsClass();
         Map<String, byte[]> classes = new LinkedHashMap<>();
