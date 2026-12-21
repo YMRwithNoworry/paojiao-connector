@@ -25,6 +25,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import org.kylepitcock.legacyconnector.v1_12_2.bridge.EntityBridge1122;
 import org.kylepitcock.legacyconnector.v1_12_2.compat.srparasites.SrpStationary1122;
+import org.kylepitcock.legacyconnector.v1_12_2.compat.srparasites.SrpSpawnCompat1122;
 
 /**
  * Host of a 1.12.2 living entity. Being a vanilla {@link PathfinderMob} gives the legacy entity real navigation, movement, look and
@@ -89,6 +90,12 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
     }
 
     // ------------------------------------------------------------------ ticking
+
+    @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (!level().isClientSide() && legacy != null) SrpSpawnCompat1122.correctSpawnHealth(this);
+    }
 
     @Override
     public void tick() {

@@ -1,12 +1,23 @@
 package org.kylepitcock.legacyconnector.v1_12_2.compat.srparasites;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class SrpSpawnCompat1122Test {
+    @Test
+    void correctsUnderfilledParasitesOnlyForValidLivingHealth() {
+        assertTrue(SrpSpawnCompat1122.needsHealthCorrection(3, 15));
+        assertTrue(SrpSpawnCompat1122.needsHealthCorrection(15, 16.05F));
+        assertFalse(SrpSpawnCompat1122.needsHealthCorrection(15, 15));
+        assertFalse(SrpSpawnCompat1122.needsHealthCorrection(15, 15.00001F));
+        assertFalse(SrpSpawnCompat1122.needsHealthCorrection(0, 15));
+        assertFalse(SrpSpawnCompat1122.needsHealthCorrection(15, Float.POSITIVE_INFINITY));
+    }
+
     @Test
     void samplesTheFirstSectionOfModernFlatWorlds() {
         Random random = new Random(42);

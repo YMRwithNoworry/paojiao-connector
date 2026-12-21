@@ -1,6 +1,8 @@
 package org.kylepitcock.legacyconnector.v1_12_2.compat.srparasites;
 
 import java.util.Random;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Mob;
 import legacyconnector.v1_12_2.net.minecraft.block.state.IBlockState;
 import legacyconnector.v1_12_2.net.minecraft.util.math.BlockPos;
 import legacyconnector.v1_12_2.net.minecraft.util.math.MathHelper;
@@ -9,7 +11,24 @@ import org.kylepitcock.legacyconnector.v1_12_2.bridge.StatesBridge1122;
 
 /** Spawn helpers for SRP's custom spawner and the legacy spawnM entry point. */
 public final class SrpSpawnCompat1122 {
+    private static final String HEALTH_CORRECTED = "parasite_hp_fix_corrected";
+
     private SrpSpawnCompat1122() {}
+
+    /** Both SRP's own spawner and modern finalizeSpawn have applied their attributes by level insertion. */
+    public static void correctSpawnHealth(Mob mob) {
+        if (!BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("srparasites")) return;
+        var data = mob.getPersistentData();
+        if (data.getBoolean(HEALTH_CORRECTED) || !mob.isAlive()) return;
+        data.putBoolean(HEALTH_CORRECTED, true);
+        // Use the effective maximum directly so attribute modifiers are applied only once.
+        float maximum = mob.getMaxHealth();
+        if (needsHealthCorrection(mob.getHealth(), maximum)) mob.setHealth(maximum);
+    }
+
+    static boolean needsHealthCorrection(float current, float maximum) {
+        return current > 0 && Float.isFinite(maximum) && current < maximum - 1.0E-4;
+    }
 
     public static BlockPos getRandomChunkPosition(World world, int chunkX, int chunkZ) {
         var chunk = world.getChunk(chunkX, chunkZ);

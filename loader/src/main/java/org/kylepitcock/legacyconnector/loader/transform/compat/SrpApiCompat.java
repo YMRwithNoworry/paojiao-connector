@@ -250,7 +250,10 @@ public final class SrpApiCompat {
         boolean currentReinforcementChanceApi = isSrparasites(jar)
                 && hasCurrentReinforcementChanceApi(srpCompatibilityPeers);
         int changes = SrpCotesiaParticleCompat.applyToSrp(jar, classes, peers);
-        if (isSrparasites(jar)) changes += adaptParasiteSpawnHeight(classes);
+        if (isSrparasites(jar)) {
+            changes += adaptParasiteSpawnHeight(classes);
+            changes += preventRepeatedCothHealthScaling(classes);
+        }
         if (splitGoreApi) changes += remapSrpExtraGoreTypeLookup(classes);
         if (jar.version == LegacyVersion.V1_12_2 && hasCurrentMinimumAttackApi(peers.get(ENTITY_PARASITE), jar.version)) {
             changes += remapLegacyMinimumAttackCalls(classes);
@@ -414,6 +417,32 @@ public final class SrpApiCompat {
     private static boolean isSrparasites(LegacyJar jar) {
         return jar.version == LegacyVersion.V1_12_2 && jar.mods.stream().anyMatch(mod -> mod.legacyId != null
                 && mod.legacyId.equalsIgnoreCase("srparasites"));
+    }
+
+    private static int preventRepeatedCothHealthScaling(Map<String, byte[]> classes) {
+        String handler = "com/dhanantry/scapeandrunparasites/util/handlers/SRPEventHandlerBus";
+        byte[] bytes = classes.get(handler);
+        if (bytes == null) return 0;
+        ClassNode node = new ClassNode(Opcodes.ASM9);
+        new ClassReader(bytes).accept(node, 0);
+        for (MethodNode method : node.methods) {
+            if (!method.name.equals("setNewParasiteTask")) continue;
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKEVIRTUAL
+                        || !call.owner.equals(ENTITY_PARASITE) || !call.desc.equals("(F)V")
+                        || !(call.name.equals("func_70606_j") || call.name.equals("setHealth"))) continue;
+                var multiply = call.getPrevious();
+                if (multiply == null || multiply.getOpcode() != Opcodes.FMUL
+                        || !(multiply.getPrevious() instanceof MethodInsnNode factor)
+                        || !factor.owner.equals(handler) || !factor.name.equals("getSimCOTHMod")) continue;
+                // This join handler runs on every reload. Discard the receiver and scaled health
+                // instead of repeatedly multiplying saved HP. MobHost1122 initializes new mobs once.
+                method.instructions.set(call, new InsnNode(Opcodes.POP2));
+                classes.put(handler, writeClass(node));
+                return 1;
+            }
+        }
+        return 0;
     }
 
     private static int adaptParasiteSpawnHeight(Map<String, byte[]> classes) {
