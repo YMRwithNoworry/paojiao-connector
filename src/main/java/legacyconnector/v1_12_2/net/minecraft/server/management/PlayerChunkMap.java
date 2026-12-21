@@ -63,8 +63,22 @@ public class PlayerChunkMap {
 
     /** A visible holder is not necessarily generated or ready to send; preserve 1.12's sentToPlayers gate. */
     public boolean isSentToPlayers(int chunkX, int chunkZ) {
-        if (level == null || mcc$watchers(chunkX, chunkZ).isEmpty()) return false;
-        return level.getChunkSource().chunkMap.getChunkToSend(net.minecraft.world.level.ChunkPos.asLong(chunkX, chunkZ)) != null;
+        if (level == null) return false;
+        var map = level.getChunkSource().chunkMap;
+        if (map.getChunkToSend(net.minecraft.world.level.ChunkPos.asLong(chunkX, chunkZ)) == null) return false;
+        // Spawn scans only need one watcher. isChunkTracked also excludes pending sends.
+        var tracked = map.playerMap.getAllPlayers();
+        // Avoid a hash-set iterator per chunk in single-player. The level and tracking
+        // collections can briefly differ during joins and dimension changes.
+        var players = level.players();
+        if (tracked.size() == 1 && players.size() == 1) {
+            var onlyPlayer = players.getFirst();
+            if (tracked.contains(onlyPlayer)) return map.isChunkTracked(onlyPlayer, chunkX, chunkZ);
+        }
+        for (var player : tracked) {
+            if (map.isChunkTracked(player, chunkX, chunkZ)) return true;
+        }
+        return false;
     }
 
     /** The chunk's watcher entry, or null when the chunk is not loaded for players. */
@@ -78,7 +92,9 @@ public class PlayerChunkMap {
 
     public boolean isPlayerWatchingChunk(EntityPlayerMP player, int chunkX, int chunkZ) {
         var sp = player == null ? null : player.mcc$serverPlayer();
-        return sp != null && mcc$watchers(chunkX, chunkZ).contains(sp);
+        if (level == null || sp == null) return false;
+        var map = level.getChunkSource().chunkMap;
+        return map.playerMap.getAllPlayers().contains(sp) && map.isChunkTracked(sp, chunkX, chunkZ);
     }
 
     /** Sends the block's new state to the players watching its chunk. */

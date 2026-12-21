@@ -29,6 +29,44 @@ In the server-thread allocation stacks, the baseline sampled about 38.0 MB of `N
 
 The regression tests cover snapshot isolation during registration and re-entrant updates, persistent-view reuse and backing-tag replacement. The run still reports the pre-existing optional-mixin class warnings and the `srparasites:lodo` duplicate loot-pool warning in both A/B logs; this pass does not change those compatibility issues.
 
+## 2026-12-22 SRP chunk tracking benchmark
+
+Run from the repository root in PowerShell 7 with JDK 21 and a local SRParasites 1.10.9 jar.
+The script starts three loopback-only servers in sequence, each with a fresh world. It writes
+`eula=true` in each test directory, so run it only if you agree to the Minecraft EULA.
+
+```powershell
+$jar = (Get-ChildItem -LiteralPath mod -Filter '*SRParasites-1.10.9.jar').FullName
+.\tools\dev\benchmark-srp.ps1 -SrpJar $jar -Runs 3
+```
+
+Each run writes a row in `build/srp-bench-*/results.csv` and keeps its log in `run-*/gradle.log`.
+For the baseline, copy the same runner and scenario into a checkout of `d4f40ae8`.
+The test used an i5-1135G7, Windows 10, Temurin 21.0.13 and NeoForge 21.1.258.
+One embedded player loads a flat plains world at midnight on Hard, seed 785839101,
+evolution phase 1, view and simulation distances 8.
+
+After 300 warm-up ticks the script measures 500 distinct server ticks. It then warms up
+30 batches and measures 60 batches of 50 scans each. One scan checks 225 chunk entries
+using `getEntry` and `isSentToPlayers`. Scan timings and server-thread allocations include
+the script loop and are normalized per scan. After timing, the script compares 441 positions
+with the native watcher list, queues a pending send and checks a second player can still see the chunk.
+
+| Build / run | Scan median (µs) | Scan p95 (µs) | Median bytes / scan | Tick median (ms) | Tick p95 (ms) |
+|---|---:|---:|---:|---:|---:|
+| d4f40ae8 / 1 | 17.518 | 24.322 | 25202.88 | 8.2061 | 21.2623 |
+| d4f40ae8 / 2 | 32.316 | 46.184 | 30602.88 | 10.0617 | 20.1299 |
+| d4f40ae8 / 3 | 12.192 | 15.558 | 10802.88 | 6.4008 | 11.9630 |
+| Optimized / 1 | 8.136 | 14.596 | 2.88 | 7.0190 | 15.7991 |
+| Optimized / 2 | 8.130 | 15.778 | 2.88 | 5.5179 | 11.4852 |
+| Optimized / 3 | 9.582 | 17.436 | 2.88 | 7.2832 | 11.9346 |
+
+All six runs ended with 26 SRP entities. The median of the three scan medians fell by 53.6%.
+The bridge now stops at the first tracked player and avoids constructing a watcher list.
+With one player it also skips the set iterator after checking membership. The optimized runs
+preceded the baseline runs. Spawn positions and AI varied, and tick times overlapped.
+Treat the whole-server figures as observations for this workload. Multiplayer coverage here is functional only.
+
 ## Memory
 
 Legacy views of modern objects (the `World` of a level, an entity's legacy `Entity`, a connection's `NetworkManager`, ...) are
