@@ -483,12 +483,16 @@ public class MobHost1122 extends PathfinderMob implements LivingHost1122, IEntit
         if (l != null && Hosts1122.overrides(legacy.getClass(), "applyArmorCalculations", DAMAGE_PARAMS)) {
             return l.mcc$applyArmorCalculations(legacySource(source), amount);
         }
-        return super.getDamageAfterArmorAbsorb(source, amount);
+        return LegacyArmor1122.damageAfterArmorAbsorb(amount, getArmorValue(),
+                getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS).getValue(),
+                source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_ARMOR));
     }
 
     @Override
     public float mcc$superArmorAbsorb(DamageSource source, float amount) {
-        return super.getDamageAfterArmorAbsorb(source, amount);
+        return LegacyArmor1122.damageAfterArmorAbsorb(amount, getArmorValue(),
+                getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS).getValue(),
+                source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_ARMOR));
     }
 
     @Override
